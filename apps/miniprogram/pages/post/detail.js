@@ -73,9 +73,11 @@ Page({
   },
 
   onPreview(e) {
-    const index = Number(e.currentTarget.dataset.index || 0);
-    const urls = (this.data.post.media || []).map((item) => item.url);
-    if (urls.length) wx.previewImage({ current: urls[index], urls });
+    const current = e.currentTarget.dataset.url;
+    const urls = (this.data.post.media || [])
+      .filter((item) => item.kind !== 'video')
+      .map((item) => item.url);
+    if (urls.length) wx.previewImage({ current: current || urls[0], urls });
   },
 
   onLike() {

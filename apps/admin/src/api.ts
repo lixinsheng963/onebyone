@@ -1,4 +1,4 @@
-import type { AdminIdentity, AdminOperator, AdminUser, Appeal, AuditLog, HotItem, InviteCode, ModerationCase, Notice, OfficialAccount, RankingConfig, Report } from './types';
+import type { AdminIdentity, AdminOperator, AdminUser, Appeal, AuditLog, HotItem, InterestHook, InterestHookDetail, InviteCode, ModerationCase, Notice, OfficialAccount, RankingConfig, Report } from './types';
 
 const BASE = import.meta.env.VITE_API_BASE || '/api/v1';
 const TOKEN_KEY = 'campus_admin_token';
@@ -147,6 +147,9 @@ function mapCase(item: any): ModerationCase {
       text: post.text || '（评论内容）',
       cover: background(post.media?.[0]?.url),
       media: (post.media || []).map((media: any) => media.url).filter(Boolean),
+      mediaItems: (post.media || [])
+        .filter((media: any) => media?.url)
+        .map((media: any) => ({ url: media.url, kind: media.kind === 'video' ? 'video' : 'image' })),
       topic: post.topic,
       location: post.location,
       createdAt: clock(post.createdAt || item.createdAt)
@@ -318,6 +321,14 @@ export async function saveRanking(config: RankingConfig) {
     method: 'PUT',
     body: JSON.stringify(config)
   });
+}
+
+export async function getInterestHooks(): Promise<InterestHook[]> {
+  return request<InterestHook[]>('/admin/interest-hooks');
+}
+
+export async function getInterestHookDetail(id: string): Promise<InterestHookDetail> {
+  return request<InterestHookDetail>(`/admin/interest-hooks/${encodeURIComponent(id)}`);
 }
 
 export async function getInviteCodes(): Promise<InviteCode[]> {

@@ -72,6 +72,15 @@ if [ "$CLEAN_DEMO" = "1" ]; then
   (cd "$APP_DIR/apps/api" && node scripts/clean-demo-content.mjs --apply)
 fi
 
+echo "==> 更新 Nginx 上传大小限制（视频 100MB）"
+if [ -f /etc/nginx/conf.d/campus.conf ]; then
+  if grep -q 'client_max_body_size' /etc/nginx/conf.d/campus.conf; then
+    sed -i 's/client_max_body_size[[:space:]].*;/client_max_body_size 120m;/' /etc/nginx/conf.d/campus.conf
+  else
+    sed -i '/listen 443/a\    client_max_body_size 120m;' /etc/nginx/conf.d/campus.conf
+  fi
+fi
+
 echo "==> 重启 API 与 Nginx"
 systemctl restart campus-api
 for i in $(seq 1 30); do

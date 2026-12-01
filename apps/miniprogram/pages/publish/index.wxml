@@ -10,7 +10,7 @@
         <text class="section-no">01</text>
         <text class="section-title serif">图片</text>
       </view>
-      <text class="section-hint">{{images.length}} / 9</text>
+      <text class="section-hint">{{images.length + (video ? 1 : 0)}} / 9</text>
     </view>
     <view class="image-grid">
       <view wx:for="{{images}}" wx:key="*this" class="image-cell">
@@ -21,6 +21,21 @@
         <text class="add-plus">＋</text>
         <text class="add-label">添加照片</text>
       </view>
+    </view>
+    <view wx:if="{{video}}" class="video-preview">
+      <video src="{{video.tempFilePath}}" controls object-fit="cover"></video>
+      <view class="video-meta">
+        <text>{{video.duration ? video.duration + ' 秒' : '校园视频'}}</text>
+        <text class="video-remove" catchtap="removeVideo">移除视频</text>
+      </view>
+    </view>
+    <view wx:else class="video-add" bindtap="chooseVideo">
+      <text class="video-add-icon">▷</text>
+      <view>
+        <text class="video-add-title">添加视频</text>
+        <text class="video-add-sub">最多 1 个，100MB 以内，建议 60 秒内</text>
+      </view>
+      <text class="video-add-arrow">›</text>
     </view>
     <view class="demo-row">
       <text class="demo-link" bindtap="useDemoImages">没有照片？用示例图看看效果</text>

@@ -61,6 +61,7 @@ export interface CasePost {
   text: string;
   cover: string;
   media?: string[];
+  mediaItems?: Array<{ url: string; kind: 'image' | 'video' }>;
   topic?: string;
   location?: string;
   createdAt: string;
@@ -195,6 +196,35 @@ export interface AuditLog {
   requestId?: string;
   ipHash?: string;
   createdAt: string;
+}
+
+export interface InterestHook {
+  id: string;
+  label: string;
+  normalized: string;
+  count: number;
+  rank: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface InterestHookContent {
+  targetType: 'post' | 'comment';
+  targetId: string;
+  authorName: string;
+  authorAvatar: string;
+  snippet: string;
+  text: string;
+  contextText?: string;
+  media: Array<{ id?: string; url: string; kind?: 'image' | 'video'; width?: number; height?: number; thumbUrl?: string }>;
+  heatScore: number;
+  status: string;
+  createdAt: string;
+}
+
+export interface InterestHookDetail {
+  hook: InterestHook;
+  contents: InterestHookContent[];
 }
 
 export interface RankingConfig {

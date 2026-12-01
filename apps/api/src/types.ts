@@ -74,6 +74,10 @@ export interface Media {
   url: string;
   width: number;
   height: number;
+  kind?: 'image' | 'video';
+  mime?: string;
+  size?: number;
+  duration?: number;
   thumbUrl?: string;
   objectKey?: string;
   ownerId?: string;
@@ -81,6 +85,46 @@ export interface Media {
   safetyStatus?: 'safe' | 'blocked' | 'unchecked';
   safetyLabel?: string;
   safetyTraceId?: string;
+}
+
+export interface InterestHook {
+  id: string;
+  label: string;
+  normalized: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ContentInterestHook {
+  id: string;
+  hookId: string;
+  targetType: 'post' | 'comment';
+  targetId: string;
+  createdAt: string;
+}
+
+export interface InterestHookView extends InterestHook {
+  count: number;
+  rank: number;
+}
+
+export interface InterestHookContent {
+  targetType: 'post' | 'comment';
+  targetId: string;
+  authorName: string;
+  authorAvatar: string;
+  snippet: string;
+  text: string;
+  contextText?: string;
+  media: Media[];
+  heatScore: number;
+  status: string;
+  createdAt: string;
+}
+
+export interface InterestHookDetail {
+  hook: InterestHookView;
+  contents: InterestHookContent[];
 }
 
 export interface Post {

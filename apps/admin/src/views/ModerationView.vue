@@ -13,6 +13,10 @@ const loading = ref(true);
 const error = ref('');
 const emit = defineEmits<{ changed: [] }>();
 
+function isVideo(item: { kind?: string; url: string }) {
+  return item.kind === 'video' || /\.(mp4|mov)(\?|$)/i.test(item.url || '');
+}
+
 async function load(showSkeleton = false) {
   if (showSkeleton) loading.value = true;
   try {
@@ -151,10 +155,13 @@ async function decide(decision: 'approved' | 'rejected') {
           <span v-if="selected.post.alias" class="badge badge-gray">{{ selected.post.alias }}</span>
         </div>
 
-        <div v-if="selected.post.media?.length" class="detail-images">
-          <a v-for="url in selected.post.media" :key="url" :href="url" target="_blank" rel="noopener">
-            <img :src="url" alt="审核内容图片" loading="lazy" />
-          </a>
+        <div v-if="selected.post.mediaItems?.length" class="detail-images">
+          <template v-for="item in selected.post.mediaItems" :key="item.url">
+            <video v-if="isVideo(item)" :src="item.url" controls playsinline preload="metadata" />
+            <a v-else :href="item.url" target="_blank" rel="noopener">
+              <img :src="item.url" alt="审核内容图片" loading="lazy" />
+            </a>
+          </template>
         </div>
 
         <p class="detail-body">{{ selected.post.text }}</p>
@@ -232,7 +239,7 @@ async function decide(decision: 'approved' | 'rejected') {
 .author-line .badge { margin-left: auto; }
 .detail-images { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 14px; }
 .detail-images a { display: block; border-radius: 10px; overflow: hidden; background: #efe9dc; }
-.detail-images img { display: block; width: 100%; max-height: 360px; object-fit: contain; }
+.detail-images img, .detail-images video { display: block; width: 100%; max-height: 360px; object-fit: contain; background: #20251f; }
 .detail-body { font-size: 14px; line-height: 1.95; color: var(--ink); white-space: pre-wrap; word-break: break-word; }
 .ai-note { color: var(--muted) !important; font-size: 10px !important; margin-top: 8px !important; }
 .history { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 18px 0; padding: 12px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }

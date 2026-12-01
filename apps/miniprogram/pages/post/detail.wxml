@@ -13,22 +13,20 @@
 
   <block wx:else>
     <view class="page-wrap">
-      <view wx:if="{{post.media.length === 1}}" class="hero-media" bindtap="onPreview" data-index="0">
-        <image src="{{post.media[0].url}}" mode="aspectFill" />
+      <view wx:if="{{post.media.length === 1}}" class="hero-media">
+        <video wx:if="{{post.media[0].kind === 'video'}}" src="{{post.media[0].url}}" controls object-fit="cover" show-center-play-btn></video>
+        <image wx:else src="{{post.media[0].url}}" mode="aspectFill" data-url="{{post.media[0].url}}" bindtap="onPreview" />
       </view>
       <view wx:elif="{{post.media.length === 2}}" class="double-media">
-        <image
-          wx:for="{{post.media}}"
-          wx:key="url"
-          src="{{item.url}}"
-          mode="aspectFill"
-          data-index="{{index}}"
-          bindtap="onPreview"
-        />
+        <block wx:for="{{post.media}}" wx:key="url">
+          <video wx:if="{{item.kind === 'video'}}" src="{{item.url}}" controls object-fit="cover" show-center-play-btn></video>
+          <image wx:else src="{{item.url}}" mode="aspectFill" data-url="{{item.url}}" bindtap="onPreview" />
+        </block>
       </view>
       <view wx:elif="{{post.media.length > 2}}" class="detail-grid">
         <block wx:for="{{post.media}}" wx:key="url">
-          <image wx:if="{{index < 9}}" src="{{item.url}}" mode="aspectFill" data-index="{{index}}" bindtap="onPreview" />
+          <video wx:if="{{index < 9 && item.kind === 'video'}}" src="{{item.url}}" controls object-fit="cover" show-center-play-btn></video>
+          <image wx:elif="{{index < 9}}" src="{{item.url}}" mode="aspectFill" data-url="{{item.url}}" bindtap="onPreview" />
         </block>
       </view>
 

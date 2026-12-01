@@ -478,6 +478,21 @@ export class AdminController {
     return ok(result);
   }
 
+  @Get('interest-hooks')
+  interestHooks(@Req() req: FastifyRequest) {
+    this.requireAdmin(req, ['platform_admin']);
+    return ok(this.store.listInterestHooks());
+  }
+
+  @Get('interest-hooks/:hookId')
+  interestHookDetail(@Req() req: FastifyRequest, @Param('hookId') hookId: string) {
+    this.requireAdmin(req, ['platform_admin']);
+    assertId(hookId, '兴趣勾子');
+    const detail = this.store.getInterestHookDetail(hookId);
+    if (!detail) throw new BadRequestException('兴趣勾子不存在');
+    return ok(detail);
+  }
+
   @Get('appeals')
   appeals(@Req() req: FastifyRequest) {
     this.requireAdmin(req, ['platform_admin', 'content_reviewer']);

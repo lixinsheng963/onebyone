@@ -145,6 +145,7 @@ export const MYSQL_SCHEMA_STATEMENTS: string[] = [
     url VARCHAR(1024) NOT NULL,
     thumb_url VARCHAR(1024) NULL,
     object_key VARCHAR(512) NULL,
+    kind VARCHAR(16) NOT NULL DEFAULT 'image',
     mime VARCHAR(64) NOT NULL DEFAULT 'image/jpeg',
     width INT NOT NULL DEFAULT 0,
     height INT NOT NULL DEFAULT 0,
@@ -158,6 +159,31 @@ export const MYSQL_SCHEMA_STATEMENTS: string[] = [
     UNIQUE KEY uk_media_public_id (public_id),
     KEY idx_media_post (post_id, sort),
     KEY idx_media_owner (owner_id, created_at)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+
+  `CREATE TABLE IF NOT EXISTS interest_hooks (
+    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    public_id VARCHAR(96) NOT NULL,
+    label VARCHAR(32) NOT NULL,
+    normalized VARCHAR(64) NOT NULL,
+    created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    updated_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
+    PRIMARY KEY (id),
+    UNIQUE KEY uk_interest_hooks_public_id (public_id),
+    UNIQUE KEY uk_interest_hooks_normalized (normalized)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+
+  `CREATE TABLE IF NOT EXISTS content_interest_hooks (
+    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    public_id VARCHAR(96) NOT NULL,
+    hook_public_id VARCHAR(96) NOT NULL,
+    target_type VARCHAR(16) NOT NULL,
+    target_public_id VARCHAR(96) NOT NULL,
+    created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    PRIMARY KEY (id),
+    UNIQUE KEY uk_content_interest_hooks (hook_public_id, target_type, target_public_id),
+    KEY idx_content_interest_target (target_type, target_public_id),
+    KEY idx_content_interest_hook (hook_public_id)
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
 
   `CREATE TABLE IF NOT EXISTS post_metrics (
@@ -449,6 +475,7 @@ export async function ensureMysqlSchema(pool: Pool): Promise<void> {
       ['posts', 'latitude', '`latitude` DECIMAL(10,6) NULL AFTER `location_id`'],
       ['posts', 'longitude', '`longitude` DECIMAL(10,6) NULL AFTER `latitude`'],
       ['posts', 'share_count', '`share_count` INT NOT NULL DEFAULT 0 AFTER `favorite_count`'],
+      ['post_media', 'kind', "`kind` VARCHAR(16) NOT NULL DEFAULT 'image' AFTER `owner_id`"],
       ['official_accounts', 'org_id', '`org_id` VARCHAR(64) NULL AFTER `org_name`'],
       ['official_accounts', 'authorization_file_name', '`authorization_file_name` VARCHAR(255) NULL AFTER `authorization_file_key`'],
       ['official_accounts', 'authorization_mime', '`authorization_mime` VARCHAR(100) NULL AFTER `authorization_file_name`'],
@@ -524,6 +551,10 @@ export async function ensureMysqlSchema(pool: Pool): Promise<void> {
     await connection.query(
       'INSERT IGNORE INTO schema_migrations (version) VALUES (?)',
       ['2026-11-23-official-authorization-reminder-v16']
+    );
+    await connection.query(
+      'INSERT IGNORE INTO schema_migrations (version) VALUES (?)',
+      ['2026-12-01-interest-hooks-video-v17']
     );
 
     await connection.query('INSERT IGNORE INTO notice_slot (id, active_notice_id) VALUES (1, NULL)');

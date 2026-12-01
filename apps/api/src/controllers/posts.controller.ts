@@ -67,16 +67,28 @@ export class PostsController {
       anonymity: body?.anonymity === true,
       commentsEnabled: body?.commentsEnabled !== false
     };
-    const [ai, wechat] = await Promise.all([
+    const selectedMedia = this.store.findOwnedMedia(mediaIds, user.id);
+    const images = selectedMedia.filter((item) => item.kind !== 'video').map((item) => item.url);
+    const [ai, wechat, hooks] = await Promise.all([
       this.deepseek.classify(text),
-      this.wechat.scanText(text, user.openid)
+      this.wechat.scanText(text, user.openid),
+      this.deepseek
+        .extractInterestHooks(text, images, this.store.getInterestHookLabels())
+        .catch(() => [] as string[])
     ]);
     const extra = ai && wechat ? mergeModeration(wechat, ai) : ai || wechat;
+    let created: ReturnType<StoreService['createPost']>;
     try {
-      return ok(this.store.createPost(input, token, extra));
+      created = this.store.createPost(input, token, extra);
     } catch (error) {
       this.mapPostError(error);
     }
+    try {
+      this.store.attachInterestHooks('post', created!.post.id, hooks);
+    } catch {
+      // 兴趣勾子失败不能影响内容发布。
+    }
+    return ok(created!);
   }
 
   @Post(':publicId/like')
@@ -212,15 +224,25 @@ export class PostsController {
     if (!user) throw new UnauthorizedException('请先登录');
     const text = requireText(body?.text, 500, '评论');
     const replyToCommentId = body?.replyToCommentId ? assertId(body.replyToCommentId, '回复评论') : undefined;
-    const [ai, wechat] = await Promise.all([
+    const [ai, wechat, hooks] = await Promise.all([
       this.deepseek.classify(text),
-      this.wechat.scanText(text, user.openid)
+      this.wechat.scanText(text, user.openid),
+      this.deepseek
+        .extractInterestHooks(text, [], this.store.getInterestHookLabels())
+        .catch(() => [] as string[])
     ]);
     const extra = ai && wechat ? mergeModeration(wechat, ai) : ai || wechat;
+    let created: ReturnType<StoreService['createComment']>;
     try {
-      return ok(this.store.createComment(publicId, text, token, replyToCommentId, body?.anonymity === true, extra));
+      created = this.store.createComment(publicId, text, token, replyToCommentId, body?.anonymity === true, extra);
     } catch (error) {
       this.mapPostError(error);
     }
+    try {
+      this.store.attachInterestHooks('comment', created!.comment.id, hooks);
+    } catch {
+      // 兴趣勾子失败不能影响评论发布。
+    }
+    return ok(created!);
   }
 }

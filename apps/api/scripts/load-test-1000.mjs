@@ -43,7 +43,7 @@ async function createFixture(token, adminToken) {
   const created = await request('/posts', {
     method: 'POST',
     token,
-    body: { text: '压力测试临时内容，请忽略。' }
+    body: { text: '图书馆学习压力测试临时内容，请忽略。' }
   });
   const data = JSON.parse(created.text).data;
   let post = data.post;
@@ -100,6 +100,9 @@ async function runOne(path, { method = 'GET', token, adminToken, body } = {}) {
 const adminToken = await loginAdmin();
 const userToken = await loginUser();
 const fixtureId = await createFixture(userToken, adminToken);
+const hookList = JSON.parse((await request('/admin/interest-hooks', { adminToken })).text).data;
+if (!Array.isArray(hookList) || !hookList[0]) throw new Error('interest hook fixture missing');
+const hookId = hookList[0].id;
 const scenarios = [
   ['GET', '/healthz', {}],
   ['GET', '/feed?tab=latest', { token: userToken }],
@@ -120,6 +123,8 @@ const scenarios = [
   ['GET', '/admin/users', { adminToken }],
   ['GET', '/admin/operators', { adminToken }],
   ['GET', '/admin/audit-logs?limit=50', { adminToken }],
+  ['GET', '/admin/interest-hooks', { adminToken }],
+  ['GET', `/admin/interest-hooks/${hookId}`, { adminToken }],
   ['POST', `/posts/${fixtureId}/view`, { token: userToken }],
   ['POST', `/posts/${fixtureId}/share`, {}]
 ];

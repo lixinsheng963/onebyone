@@ -264,18 +264,23 @@ function pinPost(id, pinned) {
 }
 
 function uploadMedia(filePath, options) {
-  const purpose = options && options.purpose ? `?purpose=${encodeURIComponent(options.purpose)}` : '';
+  const opts = options || {};
+  const query = [];
+  if (opts.purpose) query.push(`purpose=${encodeURIComponent(opts.purpose)}`);
+  if (opts.kind) query.push(`kind=${encodeURIComponent(opts.kind)}`);
+  const suffix = query.length ? `?${query.join('&')}` : '';
+  const label = opts.kind === 'video' ? '视频' : '图片';
   if (!config.useRemote) {
-    return Promise.resolve({ id: `local_${Date.now()}`, url: filePath, width: 1000, height: 750 });
+    return Promise.resolve({ id: `local_${Date.now()}`, url: filePath, width: 1000, height: opts.kind === 'video' ? 0 : 750, kind: opts.kind || 'image' });
   }
   const currentUser = wx.getStorageSync('campus_user');
-  if (currentUser && !currentUser.school && !(options && options.purpose === 'avatar')) {
+  if (currentUser && !currentUser.school && opts.purpose !== 'avatar') {
     showSchoolRequired();
     return Promise.reject(new Error('请先选择学校'));
   }
   return new Promise((resolve, reject) => {
     wx.uploadFile({
-      url: `${config.baseUrl}/media${purpose}`,
+      url: `${config.baseUrl}/media${suffix}`,
       filePath,
       name: 'file',
       header: { 'x-user-token': token() },
@@ -285,10 +290,10 @@ function uploadMedia(filePath, options) {
           if (res.statusCode >= 200 && res.statusCode < 300 && payload.code === 'OK') {
             resolve(payload.data);
           } else {
-            reject(new Error(payload.message || '图片上传失败'));
+            reject(new Error(payload.message || `${label}上传失败`));
           }
         } catch (error) {
-          reject(new Error('图片上传返回异常'));
+          reject(new Error(`${label}上传返回异常`));
         }
       },
       fail: reject

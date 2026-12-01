@@ -6,6 +6,8 @@ import { createPool, type Pool, type PoolConnection, type ResultSetHeader } from
 import type {
   Appeal,
   Comment,
+  ContentInterestHook,
+  InterestHook,
   Media,
   ModerationCase,
   Notice,
@@ -826,7 +828,7 @@ export class StoreService extends CampusStore implements OnModuleDestroy {
     });
 
     const [mediaRows] = await this.pool.query<any[]>(
-      `SELECT id, public_id, post_id, owner_id, url, thumb_url, object_key, mime, width, height, size_bytes,
+      `SELECT id, public_id, post_id, owner_id, kind, url, thumb_url, object_key, mime, width, height, size_bytes,
               storage, sort
        FROM post_media
        ORDER BY COALESCE(post_id, 0), sort, id`
@@ -842,6 +844,9 @@ export class StoreService extends CampusStore implements OnModuleDestroy {
         url: normalizeLocalMediaUrl(asString(row.url)),
         width: asNumber(row.width),
         height: asNumber(row.height),
+        kind: row.kind === 'video' ? 'video' : 'image',
+        mime: asString(row.mime, 'image/jpeg'),
+        size: row.size_bytes ? Number(row.size_bytes) : undefined,
         thumbUrl: row.thumb_url ? normalizeLocalMediaUrl(asString(row.thumb_url)) : undefined,
         objectKey: row.object_key || undefined,
         ownerId: row.owner_id ? this.publicIdForUser(Number(row.owner_id)) : undefined,
@@ -889,6 +894,28 @@ export class StoreService extends CampusStore implements OnModuleDestroy {
       status: ['pending', 'published', 'hidden'].includes(row.status) ? row.status : 'pending',
       risk: ['P0', 'P1', 'P2', 'P3'].includes(row.risk_level) ? row.risk_level : 'P2',
       likeCount: asNumber(row.like_count),
+      createdAt: asIso(row.created_at, nowIso())
+    }));
+
+    const [hookRows] = await this.pool.query<any[]>(
+      'SELECT public_id, label, normalized, created_at, updated_at FROM interest_hooks ORDER BY id'
+    );
+    const interestHooks: InterestHook[] = hookRows.map((row) => ({
+      id: asString(row.public_id),
+      label: asString(row.label),
+      normalized: asString(row.normalized),
+      createdAt: asIso(row.created_at, nowIso()),
+      updatedAt: asIso(row.updated_at, nowIso())
+    }));
+    const [hookLinkRows] = await this.pool.query<any[]>(
+      `SELECT public_id, hook_public_id, target_type, target_public_id, created_at
+       FROM content_interest_hooks ORDER BY id`
+    );
+    const contentInterestHooks: ContentInterestHook[] = hookLinkRows.map((row) => ({
+      id: asString(row.public_id),
+      hookId: asString(row.hook_public_id),
+      targetType: row.target_type === 'comment' ? 'comment' : 'post',
+      targetId: asString(row.target_public_id),
       createdAt: asIso(row.created_at, nowIso())
     }));
 
@@ -1093,6 +1120,8 @@ export class StoreService extends CampusStore implements OnModuleDestroy {
       })),
       comments,
       media: allMedia,
+      interestHooks,
+      contentInterestHooks,
       notices,
       reports,
       notifications,
@@ -1180,6 +1209,7 @@ export class StoreService extends CampusStore implements OnModuleDestroy {
       await this.syncTopics(connection, previous?.topics, snapshot.topics);
       await this.syncPosts(connection, previous?.posts, snapshot.posts, snapshot.comments);
       await this.syncMedia(connection, previous?.media, snapshot.media, snapshot.posts);
+      await this.syncInterestHooks(connection, previous?.interestHooks, snapshot.interestHooks || [], previous?.contentInterestHooks, snapshot.contentInterestHooks || []);
       await this.syncComments(connection, previous?.comments, snapshot.comments);
       await this.syncReactions(connection, previous?.posts, snapshot.posts);
       await this.syncNotices(connection, previous?.notices, snapshot.notices);
@@ -1398,19 +1428,23 @@ export class StoreService extends CampusStore implements OnModuleDestroy {
       if (!changedIds.has(media.id) && relationUnchanged) continue;
       const ownerId = media.ownerId ? this.userIds.get(media.ownerId) ?? null : null;
       const [result] = await connection.query<ResultSetHeader>(
-        `INSERT INTO post_media (public_id, post_id, owner_id, url, thumb_url, object_key, mime, width, height,
+        `INSERT INTO post_media (public_id, post_id, owner_id, kind, url, thumb_url, object_key, mime, size_bytes, width, height,
            sort, moderation_status, storage, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, 'image/jpeg', ?, ?, ?, 'approved', ?, UTC_TIMESTAMP(3))
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'approved', ?, UTC_TIMESTAMP(3))
          ON DUPLICATE KEY UPDATE id = LAST_INSERT_ID(id), post_id = VALUES(post_id), owner_id = VALUES(owner_id),
-           url = VALUES(url), thumb_url = VALUES(thumb_url), object_key = VALUES(object_key),
-           width = VALUES(width), height = VALUES(height), sort = VALUES(sort), storage = VALUES(storage)`,
+           kind = VALUES(kind), url = VALUES(url), thumb_url = VALUES(thumb_url), object_key = VALUES(object_key),
+           mime = VALUES(mime), size_bytes = VALUES(size_bytes), width = VALUES(width), height = VALUES(height),
+           sort = VALUES(sort), storage = VALUES(storage)`,
         [
           media.id,
           postId,
           ownerId,
+          media.kind === 'video' ? 'video' : 'image',
           media.url || '',
           media.thumbUrl || null,
           media.objectKey || null,
+          media.mime || (media.kind === 'video' ? 'video/mp4' : 'image/jpeg'),
+          media.size ?? null,
           asNumber(media.width),
           asNumber(media.height),
           sort,
@@ -1420,6 +1454,37 @@ export class StoreService extends CampusStore implements OnModuleDestroy {
       this.mediaIds.set(media.id, Number(result.insertId));
       this.mediaPostIds.set(media.id, postId);
       this.mediaSorts.set(media.id, sort);
+    }
+  }
+
+  private async syncInterestHooks(
+    connection: PoolConnection,
+    previousHooks: InterestHook[] | undefined,
+    currentHooks: InterestHook[],
+    previousLinks: ContentInterestHook[] | undefined,
+    currentLinks: ContentInterestHook[]
+  ): Promise<void> {
+    for (const hook of currentHooks) {
+      await connection.query(
+        `INSERT INTO interest_hooks (public_id, label, normalized, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?)
+         ON DUPLICATE KEY UPDATE label = VALUES(label), normalized = VALUES(normalized), updated_at = VALUES(updated_at)`,
+        [hook.id, hook.label, hook.normalized, asSqlDate(hook.createdAt) || new Date(), asSqlDate(hook.updatedAt) || new Date()]
+      );
+    }
+    const currentLinkIds = new Set(currentLinks.map((link) => link.id));
+    for (const link of previousLinks || []) {
+      if (currentLinkIds.has(link.id)) continue;
+      await connection.query('DELETE FROM content_interest_hooks WHERE public_id = ?', [link.id]);
+    }
+    const previousLinkIds = new Set((previousLinks || []).map((link) => link.id));
+    for (const link of currentLinks) {
+      if (previousLinkIds.has(link.id)) continue;
+      await connection.query(
+        `INSERT IGNORE INTO content_interest_hooks (public_id, hook_public_id, target_type, target_public_id, created_at)
+         VALUES (?, ?, ?, ?, ?)`,
+        [link.id, link.hookId, link.targetType, link.targetId, asSqlDate(link.createdAt) || new Date()]
+      );
     }
   }
 

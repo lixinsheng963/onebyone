@@ -3,16 +3,21 @@
   <view wx:if="{{post.rank}}" class="rank">0{{post.rank}}</view>
 
   <view wx:if="{{post.media.length === 1}}" class="media media-one">
-    <image src="{{post.media[0].url}}" mode="aspectFill" lazy-load />
+    <video wx:if="{{post.media[0].kind === 'video'}}" src="{{post.media[0].url}}" controls object-fit="cover" show-center-play-btn></video>
+    <image wx:else src="{{post.media[0].url}}" mode="aspectFill" lazy-load />
   </view>
 
   <view wx:elif="{{post.media.length === 2}}" class="media media-two">
-    <image wx:for="{{post.media}}" wx:key="url" src="{{item.url}}" mode="aspectFill" lazy-load />
+    <block wx:for="{{post.media}}" wx:key="url">
+      <video wx:if="{{item.kind === 'video'}}" src="{{item.url}}" controls object-fit="cover" show-center-play-btn></video>
+      <image wx:else src="{{item.url}}" mode="aspectFill" lazy-load />
+    </block>
   </view>
 
   <view wx:elif="{{post.media.length > 2}}" class="media media-grid">
     <block wx:for="{{post.media}}" wx:key="url">
-      <image wx:if="{{index < 9}}" src="{{item.url}}" mode="aspectFill" lazy-load />
+      <video wx:if="{{index < 9 && item.kind === 'video'}}" src="{{item.url}}" controls object-fit="cover" show-center-play-btn></video>
+      <image wx:elif="{{index < 9}}" src="{{item.url}}" mode="aspectFill" lazy-load />
     </block>
   </view>
 

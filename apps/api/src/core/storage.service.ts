@@ -7,7 +7,9 @@ import COS from 'cos-nodejs-sdk-v5';
 import type { Media } from '../types';
 
 const MAX_BYTES = 8 * 1024 * 1024;
+const MAX_VIDEO_BYTES = 100 * 1024 * 1024;
 const ALLOWED = new Set(['image/jpeg', 'image/png', 'image/webp']);
+const VIDEO_ALLOWED = new Set(['video/mp4', 'video/quicktime', 'application/octet-stream']);
 
 @Injectable()
 export class StorageService {
@@ -24,7 +26,42 @@ export class StorageService {
       : null;
   }
 
-  async upload(buffer: Buffer, mime: string, ownerId: string): Promise<Media> {
+  async upload(buffer: Buffer, mime: string, ownerId: string, kind: 'image' | 'video' = 'image'): Promise<Media> {
+    if (kind === 'video') {
+      if (!VIDEO_ALLOWED.has(mime)) throw new Error('UNSUPPORTED_VIDEO_TYPE');
+      if (buffer.length > MAX_VIDEO_BYTES) throw new Error('VIDEO_TOO_LARGE');
+      if (buffer.length < 12 || buffer.subarray(4, 8).toString('ascii') !== 'ftyp') throw new Error('INVALID_VIDEO');
+      const key = `${new Date().toISOString().slice(0, 10)}/${randomUUID()}.mp4`;
+      const media: Media = {
+        id: `media_${randomUUID()}`,
+        url: '',
+        width: 0,
+        height: 0,
+        kind: 'video',
+        mime: 'video/mp4',
+        size: buffer.length,
+        objectKey: key,
+        ownerId,
+        storage: this.cos ? 'cos' : 'local'
+      };
+      if (this.cos) {
+        await new Promise<void>((resolvePromise, reject) => {
+          this.cos!.putObject(
+            { Bucket: this.bucket, Region: this.region, Key: key, Body: buffer, ContentType: 'video/mp4' },
+            (error) => (error ? reject(error) : resolvePromise())
+          );
+        });
+        const cdnBase = (process.env.COS_CDN_BASE || '').replace(/\/$/, '');
+        media.url = cdnBase ? `${cdnBase}/${key}` : await this.signedUrl(key);
+      } else {
+        const filePath = resolve(this.localRoot, key);
+        mkdirSync(dirname(filePath), { recursive: true });
+        writeFileSync(filePath, buffer);
+        media.url = `${this.publicBase()}/uploads/${key}`;
+      }
+      return media;
+    }
+
     if (!ALLOWED.has(mime)) throw new Error('UNSUPPORTED_IMAGE_TYPE');
     if (buffer.length > MAX_BYTES) throw new Error('IMAGE_TOO_LARGE');
 
@@ -49,6 +86,9 @@ export class StorageService {
       url: '',
       width: output.width || meta.width,
       height: output.height || meta.height,
+      kind: 'image',
+      mime: 'image/jpeg',
+      size: processed.length,
       objectKey: key,
       ownerId,
       storage: this.cos ? 'cos' : 'local'

@@ -33,22 +33,24 @@
   background: #e9e2d5;
 }
 
-.media image {
+.media image, .media video {
   width: 100%;
   height: 100%;
   display: block;
+  object-fit: cover;
+  background: #20251f;
 }
 
 .media-one {
   height: 514rpx;
 }
 
-.media-two image {
+.media-two image, .media-two video {
   width: calc(50% - 1rpx);
   height: 420rpx;
 }
 
-.media-two image + image {
+.media-two image + image, .media-two video + video, .media-two image + video, .media-two video + image {
   margin-left: 2rpx;
 }
 
@@ -57,7 +59,7 @@
   gap: 2rpx;
 }
 
-.media-grid image {
+.media-grid image, .media-grid video {
   width: calc((100% - 4rpx) / 3);
   height: 224rpx;
 }

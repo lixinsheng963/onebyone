@@ -8,6 +8,11 @@ import type {
   CommentThread,
   CommentThreadItem,
   FeedItem,
+  InterestHook,
+  InterestHookContent,
+  InterestHookDetail,
+  InterestHookView,
+  ContentInterestHook,
   Media,
   ModerationCase,
   Notice,
@@ -32,6 +37,35 @@ import { mergeModeration, moderateText, type ModerationResult } from './moderati
 
 const nowIso = () => new Date().toISOString();
 const id = (prefix: string) => `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+const MAX_INTEREST_HOOKS = 5;
+
+const normalizeInterestLabel = (raw: string): string =>
+  Array.from(
+    String(raw || '')
+      .replace(/^[#＃\s]+/, '')
+      .replace(/[\s#＃，。！？、,.!?;；:："'“”‘’（）()\[\]【】]/g, '')
+  )
+    .slice(0, 10)
+    .join('')
+    .toLowerCase();
+
+const interestSimilarity = (left: string, right: string): number => {
+  if (left === right) return 1;
+  const a = Array.from(left);
+  const b = Array.from(right);
+  if (Math.min(a.length, b.length) < 2) return 0;
+  if (Math.abs(a.length - b.length) > 4) return 0;
+  const grams = (chars: string[]) => {
+    const set = new Set<string>();
+    for (let i = 0; i < chars.length - 1; i += 1) set.add(chars[i] + chars[i + 1]);
+    return set;
+  };
+  const ga = grams(a);
+  const gb = grams(b);
+  let overlap = 0;
+  for (const gram of ga) if (gb.has(gram)) overlap += 1;
+  return (2 * overlap) / (ga.size + gb.size);
+};
 
 export interface CreatePostInput {
   text: string;
@@ -51,6 +85,8 @@ export interface StoreSnapshot {
   posts: Array<Omit<Post, 'likedBy' | 'favoritedBy'> & { likedBy: string[]; favoritedBy: string[] }>;
   comments: Comment[];
   media: Media[];
+  interestHooks?: InterestHook[];
+  contentInterestHooks?: ContentInterestHook[];
   notices: Notice[];
   reports: Report[];
   notifications: Notification[];
@@ -76,6 +112,8 @@ export class CampusStore {
   private posts: Post[] = [...seedPosts];
   private comments: Comment[] = [...seedComments];
   private media: Media[] = [];
+  private interestHooks: InterestHook[] = [];
+  private contentInterestHooks: ContentInterestHook[] = [];
   private notices: Notice[] = [...seedNotices];
   private reports: Report[] = [...seedReports];
   private notifications: Notification[] = [...seedNotifications];
@@ -149,6 +187,8 @@ export class CampusStore {
       }),
       comments: this.comments,
       media: this.media,
+      interestHooks: this.interestHooks,
+      contentInterestHooks: this.contentInterestHooks,
       notices: this.notices,
       reports: this.reports,
       notifications: this.notifications,
@@ -177,6 +217,8 @@ export class CampusStore {
     }
     if (Array.isArray(snapshot.comments)) this.comments = snapshot.comments;
     if (Array.isArray(snapshot.media)) this.media = snapshot.media;
+    if (Array.isArray(snapshot.interestHooks)) this.interestHooks = snapshot.interestHooks;
+    if (Array.isArray(snapshot.contentInterestHooks)) this.contentInterestHooks = snapshot.contentInterestHooks;
     if (Array.isArray(snapshot.notices)) this.notices = snapshot.notices;
     if (Array.isArray(snapshot.reports)) this.reports = snapshot.reports;
     if (Array.isArray(snapshot.notifications)) this.notifications = snapshot.notifications;
@@ -555,6 +597,12 @@ export class CampusStore {
       .map((comment) => this.toCommentView(comment, viewer));
   }
 
+  findOwnedMedia(mediaIds: string[], ownerId: string): Media[] {
+    return (Array.isArray(mediaIds) ? mediaIds : [])
+      .map((mediaId) => this.media.find((item) => item.id === mediaId && item.ownerId === ownerId))
+      .filter((item): item is Media => Boolean(item));
+  }
+
   createPost(input: CreatePostInput, token?: string, aiModeration?: ModerationResult | null): { post: Post; moderation: ModerationCase | null; message: string } {
     const user = this.getUserByToken(token);
     if (!user) throw new Error('AUTH_REQUIRED');
@@ -831,6 +879,11 @@ export class CampusStore {
     this.media = this.media.filter((m) => !removedMedia.some((item) => item.id === m.id));
     this.cases = this.cases.filter((c) => !(c.targetType === 'post' && c.targetId === publicId) && !(c.targetType === 'comment' && commentIds.has(c.targetId)));
     this.reports = this.reports.filter((r) => !(r.targetType === 'post' && r.targetId === publicId) && !(r.targetType === 'comment' && commentIds.has(r.targetId)));
+    this.contentInterestHooks = this.contentInterestHooks.filter(
+      (link) => !(link.targetType === 'post' && link.targetId === publicId) && !(link.targetType === 'comment' && commentIds.has(link.targetId))
+    );
+    const usedHooks = new Set(this.contentInterestHooks.map((link) => link.hookId));
+    this.interestHooks = this.interestHooks.filter((hook) => usedHooks.has(hook.id));
     this.viewers.delete(publicId);
     this.changed();
     return removedMedia;
@@ -1734,6 +1787,133 @@ export class CampusStore {
 
   getRankingConfig(): RankingConfig {
     return this.rankingConfig;
+  }
+
+  getInterestHookLabels(limit = 100): string[] {
+    const counts = new Map<string, number>();
+    for (const link of this.contentInterestHooks) {
+      if (!this.interestContentVisible(link)) continue;
+      counts.set(link.hookId, (counts.get(link.hookId) || 0) + 1);
+    }
+    return [...this.interestHooks]
+      .filter((hook) => (counts.get(hook.id) || 0) > 0)
+      .sort((a, b) => (counts.get(b.id) || 0) - (counts.get(a.id) || 0) || b.updatedAt.localeCompare(a.updatedAt))
+      .slice(0, Math.max(1, Math.min(limit, 200)))
+      .map((hook) => hook.label);
+  }
+
+  attachInterestHooks(targetType: 'post' | 'comment', targetId: string, labels: string[]): void {
+    const exists = targetType === 'post'
+      ? this.posts.some((post) => post.id === targetId)
+      : this.comments.some((comment) => comment.id === targetId);
+    if (!exists) return;
+
+    const selected: InterestHook[] = [];
+    for (const raw of Array.isArray(labels) ? labels : []) {
+      const normalized = normalizeInterestLabel(raw);
+      if (normalized.length < 2) continue;
+      let hook = this.interestHooks.find(
+        (item) => item.normalized === normalized || interestSimilarity(item.normalized, normalized) >= 0.62
+      );
+      if (!hook) {
+        hook = { id: id('ih'), label: String(raw).replace(/^[#＃\s]+/, '').trim().slice(0, 10), normalized, createdAt: nowIso(), updatedAt: nowIso() };
+        this.interestHooks.push(hook);
+      } else {
+        hook.updatedAt = nowIso();
+      }
+      if (!selected.some((item) => item.id === hook!.id)) selected.push(hook);
+      if (selected.length >= MAX_INTEREST_HOOKS) break;
+    }
+    if (!selected.length) return;
+
+    let dirty = false;
+    for (const hook of selected) {
+      const dup = this.contentInterestHooks.some(
+        (link) => link.hookId === hook.id && link.targetType === targetType && link.targetId === targetId
+      );
+      if (dup) continue;
+      this.contentInterestHooks.push({
+        id: id('cih'),
+        hookId: hook.id,
+        targetType,
+        targetId,
+        createdAt: nowIso()
+      });
+      dirty = true;
+    }
+    if (dirty) this.changed();
+  }
+
+  listInterestHooks(): InterestHookView[] {
+    const counts = new Map<string, number>();
+    for (const link of this.contentInterestHooks) {
+      if (!this.interestContentVisible(link)) continue;
+      counts.set(link.hookId, (counts.get(link.hookId) || 0) + 1);
+    }
+    return [...this.interestHooks]
+      .map((hook) => ({ ...hook, count: counts.get(hook.id) || 0 }))
+      .filter((hook) => hook.count > 0)
+      .sort((a, b) => b.count - a.count || b.updatedAt.localeCompare(a.updatedAt) || a.label.localeCompare(b.label, 'zh-CN'))
+      .map((hook, index) => ({ ...hook, rank: index + 1 }));
+  }
+
+  getInterestHookDetail(hookId: string): InterestHookDetail | undefined {
+    const hook = this.listInterestHooks().find((item) => item.id === hookId);
+    if (!hook) return undefined;
+    const contents: InterestHookContent[] = [];
+    for (const link of this.contentInterestHooks.filter((item) => item.hookId === hookId && this.interestContentVisible(item))) {
+      const content = this.resolveInterestContent(link);
+      if (content) contents.push(content);
+    }
+    contents.sort((a, b) => b.heatScore - a.heatScore || b.createdAt.localeCompare(a.createdAt));
+    return { hook, contents };
+  }
+
+  private interestContentVisible(link: ContentInterestHook): boolean {
+    if (link.targetType === 'post') {
+      return this.posts.some((post) => post.id === link.targetId && post.status === 'published');
+    }
+    const comment = this.comments.find((item) => item.id === link.targetId);
+    if (!comment || comment.status !== 'published') return false;
+    return this.posts.some((post) => post.id === comment.postId && post.status === 'published');
+  }
+
+  private resolveInterestContent(link: ContentInterestHook): InterestHookContent | null {
+    if (link.targetType === 'post') {
+      const post = this.posts.find((item) => item.id === link.targetId);
+      if (!post) return null;
+      const author = this.users.find((user) => user.id === post.authorId);
+      return {
+        targetType: 'post',
+        targetId: post.id,
+        authorName: post.anonymity ? post.anonymousAlias || '匿名同学' : author?.nickname || '同学',
+        authorAvatar: post.anonymity ? '' : author?.avatar || '',
+        snippet: post.text.replace(/\s+/g, ' ').slice(0, 80),
+        text: post.text,
+        media: post.media || [],
+        heatScore: post.heatScore || 0,
+        status: post.status,
+        createdAt: post.createdAt
+      };
+    }
+    const comment = this.comments.find((item) => item.id === link.targetId);
+    if (!comment) return null;
+    const post = this.posts.find((item) => item.id === comment.postId);
+    if (!post) return null;
+    const author = this.users.find((user) => user.id === comment.authorId);
+    return {
+      targetType: 'comment',
+      targetId: comment.id,
+      authorName: comment.anonymity ? comment.anonymousAlias || '匿名同学' : author?.nickname || '同学',
+      authorAvatar: comment.anonymity ? '' : author?.avatar || '',
+      snippet: comment.text.replace(/\s+/g, ' ').slice(0, 80),
+      text: comment.text,
+      contextText: post.text,
+      media: post.media || [],
+      heatScore: post.heatScore || 0,
+      status: post.status,
+      createdAt: comment.createdAt
+    };
   }
 
   updateRankingConfig(patch: Partial<RankingConfig>): RankingConfig {

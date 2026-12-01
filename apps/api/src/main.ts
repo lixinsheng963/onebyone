@@ -76,7 +76,7 @@ async function bootstrap() {
     max: Number(process.env.RATE_LIMIT_MAX || 300),
     timeWindow: '1 minute'
   });
-  await app.register(multipart as any, { limits: { fileSize: 8 * 1024 * 1024, files: 1, fields: 10 } });
+  await app.register(multipart as any, { limits: { fileSize: 100 * 1024 * 1024, files: 1, fields: 10 } });
   await app.register(fastifyStatic as any, {
     root: uploadRoot,
     prefix: '/uploads/',

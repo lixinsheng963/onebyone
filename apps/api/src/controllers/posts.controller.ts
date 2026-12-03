@@ -43,7 +43,7 @@ export class PostsController {
     const user = this.store.getUserByToken(token);
     if (!user) throw new UnauthorizedException('请先登录');
     const text = requireText(body?.text, 2000, '正文');
-    const mediaIds = stringList(body?.mediaIds, 9, 96, '图片').map((item) => assertId(item, '图片'));
+    const mediaIds = stringList(body?.mediaIds, 9, 96, '媒体').map((item) => assertId(item, '媒体'));
     const topic = optionalText(body?.topic, 30, '话题');
     const location = optionalText(body?.location, 50, '地点');
     const latitude = body?.latitude === undefined || body?.latitude === null ? undefined : Number(body.latitude);
@@ -68,14 +68,22 @@ export class PostsController {
       commentsEnabled: body?.commentsEnabled !== false
     };
     const selectedMedia = this.store.findOwnedMedia(mediaIds, user.id);
+    const selectedVideos = selectedMedia.filter((item) => item.kind === 'video');
+    if (selectedVideos.length > 3) {
+      throw new BadRequestException('视频最多添加 3 个');
+    }
+    const onlyVideo = selectedMedia.length > 0 && selectedMedia.every((item) => item.kind === 'video');
     const images = selectedMedia.filter((item) => item.kind !== 'video').map((item) => item.url);
-    const [ai, wechat, hooks] = await Promise.all([
-      this.deepseek.classify(text),
-      this.wechat.scanText(text, user.openid),
-      this.deepseek
-        .extractInterestHooks(text, images, this.store.getInterestHookLabels())
-        .catch(() => [] as string[])
-    ]);
+    // 视频不做 AI 审核，全部进入人工审核队列。
+    const [ai, wechat, hooks] = onlyVideo
+      ? [null, null, [] as string[]]
+      : await Promise.all([
+          this.deepseek.classify(text),
+          this.wechat.scanText(text, user.openid),
+          this.deepseek
+            .extractInterestHooks(text, images, this.store.getInterestHookLabels())
+            .catch(() => [] as string[])
+        ]);
     const extra = ai && wechat ? mergeModeration(wechat, ai) : ai || wechat;
     let created: ReturnType<StoreService['createPost']>;
     try {

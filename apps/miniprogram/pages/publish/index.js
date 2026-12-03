@@ -6,7 +6,7 @@ const LOCATIONS = ['图书馆', '一食堂', '二食堂', '东操场', '大学�
 Page({
   data: {
     images: [],
-    video: null,
+    videos: [],
     text: '',
     textLength: 0,
     topics: TOPICS,
@@ -59,7 +59,7 @@ Page({
     if (draft) {
       this.setData({
         images: draft.images || [],
-        video: draft.video || null,
+        videos: Array.isArray(draft.videos) ? draft.videos : (draft.video ? [draft.video] : []),
         text: draft.text || '',
         textLength: (draft.text || '').length,
         topic: draft.topic || '',
@@ -77,14 +77,14 @@ Page({
   },
 
   saveDraft() {
-    const { images, video, text, topic, location, latitude, longitude, anonymity, commentsEnabled } = this.data;
-    if (!images.length && !video && !text.trim()) return;
-    wx.setStorageSync('campus_draft', { images, video, text, topic, location, latitude, longitude, anonymity, commentsEnabled });
+    const { images, videos, text, topic, location, latitude, longitude, anonymity, commentsEnabled } = this.data;
+    if (!images.length && !videos.length && !text.trim()) return;
+    wx.setStorageSync('campus_draft', { images, videos, text, topic, location, latitude, longitude, anonymity, commentsEnabled });
     this.setData({ draftSaved: true });
   },
 
   mediaCount() {
-    return this.data.images.length + (this.data.video ? 1 : 0);
+    return this.data.images.length + this.data.videos.length;
   },
 
   chooseMedia() {
@@ -92,54 +92,61 @@ Page({
     if (remain <= 0) return wx.showToast({ title: '最多 9 个图片或视频', icon: 'none' });
     wx.chooseMedia({
       count: remain,
-      mediaType: ['image'],
+      mediaType: ['image', 'video'],
       sourceType: ['album', 'camera'],
       sizeType: ['compressed'],
+      maxDuration: 120,
       success: (res) => {
-        const next = res.tempFiles.map((file) => file.tempFilePath);
-        this.setData({ images: this.data.images.concat(next) });
-      }
-    });
-  },
-
-  chooseVideo() {
-    if (this.data.video) return wx.showToast({ title: '最多 1 个视频', icon: 'none' });
-    if (this.mediaCount() >= 9) return wx.showToast({ title: '最多 9 个图片或视频', icon: 'none' });
-    wx.chooseMedia({
-      count: 1,
-      mediaType: ['video'],
-      sourceType: ['album', 'camera'],
-      maxDuration: 60,
-      sizeType: ['compressed'],
-      success: (res) => {
-        const file = res.tempFiles && res.tempFiles[0];
-        if (!file) return;
-        if (file.size > 100 * 1024 * 1024) {
-          return wx.showToast({ title: '视频不能超过 100MB', icon: 'none' });
-        }
-        this.setData({
-          video: {
-            tempFilePath: file.tempFilePath,
-            size: file.size || 0,
-            duration: file.duration || 0,
-            thumbTempFilePath: file.thumbTempFilePath || ''
+        const images = this.data.images.slice();
+        const videos = this.data.videos.slice();
+        let warning = '';
+        const files = res.tempFiles || [];
+        for (let i = 0; i < files.length; i += 1) {
+          const file = files[i];
+          const isVideo = file.fileType === 'video' || (!file.fileType && /\.(mp4|mov)$/i.test(file.tempFilePath || ''));
+          if (isVideo) {
+            if (videos.length >= 3) {
+              warning = '最多添加 3 个视频';
+              continue;
+            }
+            if ((file.size || 0) > 100 * 1024 * 1024) {
+              warning = '单个视频不能超过 100MB';
+              continue;
+            }
+            if ((file.duration || 0) > 120) {
+              warning = '视频时长不能超过 2 分钟';
+              continue;
+            }
+            videos.push({
+              tempFilePath: file.tempFilePath,
+              size: file.size || 0,
+              duration: file.duration || 0,
+              thumbTempFilePath: file.thumbTempFilePath || ''
+            });
+          } else if (images.length + videos.length < 9) {
+            images.push(file.tempFilePath);
           }
-        });
+        }
+        this.setData({ images, videos });
+        if (warning) wx.showToast({ title: warning, icon: 'none' });
       }
     });
-  },
-
-  removeVideo() {
-    this.setData({ video: null });
   },
 
   useDemoImages() {
     const demo = ['/assets/images/post-1.jpg', '/assets/images/post-2.jpg', '/assets/images/post-3.jpg'];
-    this.setData({ images: demo.slice(0, 9) });
+    this.setData({ images: demo.slice(0, Math.max(0, 9 - this.data.videos.length)) });
   },
 
-  removeImage(e) {
+  removeMedia(e) {
     const index = Number(e.currentTarget.dataset.index);
+    const kind = e.currentTarget.dataset.kind;
+    if (kind === 'video') {
+      const videos = this.data.videos.slice();
+      videos.splice(index, 1);
+      this.setData({ videos });
+      return;
+    }
     const images = this.data.images.slice();
     images.splice(index, 1);
     this.setData({ images });
@@ -248,7 +255,7 @@ Page({
   },
 
   onCancel() {
-    if (!this.data.images.length && !this.data.video && !this.data.text.trim()) {
+    if (!this.data.images.length && !this.data.videos.length && !this.data.text.trim()) {
       return wx.switchTab({ url: '/pages/home/index' });
     }
     wx.showModal({
@@ -270,7 +277,7 @@ Page({
       wx.navigateTo({ url: '/pages/auth/index' });
       return;
     }
-    if (!this.data.text.trim() && !this.data.images.length && !this.data.video) {
+    if (!this.data.text.trim() && !this.data.images.length && !this.data.videos.length) {
       return wx.showToast({ title: '写点什么或选张图/视频', icon: 'none' });
     }
     if (this.data.submitting) return;
@@ -286,26 +293,26 @@ Page({
           const media = await api.uploadMedia(this.data.images[i]);
           mediaIds.push(media.id);
         }
-        if (this.data.video) {
+        for (let i = 0; i < this.data.videos.length; i += 1) {
           uploaded += 1;
           wx.showLoading({ title: `上传视频 ${uploaded}/${total}`, mask: true });
-          const media = await api.uploadMedia(this.data.video.tempFilePath, { kind: 'video' });
+          const media = await api.uploadMedia(this.data.videos[i].tempFilePath, { kind: 'video' });
           mediaIds.push(media.id);
         }
         wx.hideLoading();
       }
       const localMedia = this.data.images.map((url, index) => ({ url, width: 1000, height: 750, id: `local_${index}`, kind: 'image' }));
-      if (this.data.video) {
+      this.data.videos.forEach((video, index) => {
         localMedia.push({
-          url: this.data.video.tempFilePath,
+          url: video.tempFilePath,
           width: 0,
           height: 0,
-          id: 'local_video',
+          id: `local_video_${index}`,
           kind: 'video'
         });
-      }
+      });
       const result = await api.publish({
-        text: this.data.text.trim() || (this.data.video ? '分享一段校园视频。' : '分享一张校园日常。'),
+        text: this.data.text.trim() || (this.data.videos.length ? '分享一段校园视频。' : '分享一张校园日常。'),
         media: localMedia,
         mediaIds,
         topic: this.data.topic,
@@ -316,7 +323,7 @@ Page({
         commentsEnabled: this.data.commentsEnabled
       });
       wx.removeStorageSync('campus_draft');
-      this.setData({ submitting: false, images: [], video: null, text: '', textLength: 0 });
+      this.setData({ submitting: false, images: [], videos: [], text: '', textLength: 0 });
       wx.showModal({
         title: result.status === 'pending' ? '已提交审核' : '已发布',
         content: result.message || '审核通过后会出现在首页。',

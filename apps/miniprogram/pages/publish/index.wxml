@@ -8,35 +8,26 @@
     <view class="section-head">
       <view>
         <text class="section-no">01</text>
-        <text class="section-title serif">图片</text>
+        <text class="section-title serif">照片 / 视频</text>
       </view>
-      <text class="section-hint">{{images.length + (video ? 1 : 0)}} / 9</text>
+      <text class="section-hint">{{images.length + videos.length}} / 9</text>
     </view>
     <view class="image-grid">
       <view wx:for="{{images}}" wx:key="*this" class="image-cell">
         <image src="{{item}}" mode="aspectFill" />
-        <view class="remove" catchtap="removeImage" data-index="{{index}}">×</view>
+        <view class="remove" catchtap="removeMedia" data-kind="image" data-index="{{index}}">×</view>
       </view>
-      <view wx:if="{{images.length < 9}}" class="image-cell add" bindtap="chooseMedia">
+      <view wx:for="{{videos}}" wx:key="tempFilePath" class="image-cell video-cell">
+        <video src="{{item.tempFilePath}}" controls object-fit="cover" show-center-play-btn></video>
+        <text class="video-badge">视频</text>
+        <view class="remove" catchtap="removeMedia" data-kind="video" data-index="{{index}}">×</view>
+      </view>
+      <view wx:if="{{images.length + videos.length < 9}}" class="image-cell add" bindtap="chooseMedia">
         <text class="add-plus">＋</text>
-        <text class="add-label">添加照片</text>
+        <text class="add-label">添加照片/视频</text>
       </view>
     </view>
-    <view wx:if="{{video}}" class="video-preview">
-      <video src="{{video.tempFilePath}}" controls object-fit="cover"></video>
-      <view class="video-meta">
-        <text>{{video.duration ? video.duration + ' 秒' : '校园视频'}}</text>
-        <text class="video-remove" catchtap="removeVideo">移除视频</text>
-      </view>
-    </view>
-    <view wx:else class="video-add" bindtap="chooseVideo">
-      <text class="video-add-icon">▷</text>
-      <view>
-        <text class="video-add-title">添加视频</text>
-        <text class="video-add-sub">最多 1 个，100MB 以内，建议 60 秒内</text>
-      </view>
-      <text class="video-add-arrow">›</text>
-    </view>
+    <view class="media-hint">视频最多 3 个 · 单个 100MB 以内 · 时长 2 分钟以内</view>
     <view class="demo-row">
       <text class="demo-link" bindtap="useDemoImages">没有照片？用示例图看看效果</text>
     </view>

@@ -283,6 +283,7 @@ function uploadMedia(filePath, options) {
       url: `${config.baseUrl}/media${suffix}`,
       filePath,
       name: 'file',
+      timeout: opts.timeout || (opts.kind === 'video' ? 300000 : 60000),
       header: { 'x-user-token': token() },
       success(res) {
         try {

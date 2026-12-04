@@ -28,6 +28,54 @@ Page({
     this.setData({ user: api.getUser() });
     if (this._shown) this.load(false);
     this._shown = true;
+    this.startCommentPolling();
+  },
+
+  onHide() {
+    this.stopCommentPolling();
+  },
+
+  onUnload() {
+    this.stopCommentPolling();
+  },
+
+  startCommentPolling() {
+    if (this._commentTimer) return;
+    // AI replies are written asynchronously after the comment is published.
+    // Poll only the comment list so the page position never jumps.
+    this._commentTimer = setInterval(() => this.refreshComments(), 2500);
+  },
+
+  stopCommentPolling() {
+    if (this._commentTimer) {
+      clearInterval(this._commentTimer);
+      this._commentTimer = null;
+    }
+  },
+
+  commentSignature(comments) {
+    return (comments || []).map((item) => `${item.id}:${(item.replies || []).length}`).join('|');
+  },
+
+  async refreshComments() {
+    if (this._refreshing || this.data.loading) return;
+    this._refreshing = true;
+    try {
+      const data = await api.getPost(this.postId);
+      if (!data || !data.post) return;
+      const comments = (data.comments || []).map((item) => this.decorateComment(item));
+      const signature = this.commentSignature(comments);
+      if (signature === this._commentSig) return;
+      this._commentSig = signature;
+      this.setData({
+        comments,
+        'post.commentCount': data.post.commentCount
+      });
+    } catch (error) {
+      // Silent: a transient polling failure must not disturb the reader.
+    } finally {
+      this._refreshing = false;
+    }
   },
 
   async load(showLoading = true) {
@@ -38,9 +86,11 @@ Page({
         this.setData({ loading: false, error: '这条内容不存在或已被删除' });
         return;
       }
+      const comments = (data.comments || []).map((comment) => this.decorateComment(comment));
+      this._commentSig = this.commentSignature(comments);
       this.setData({
         post: this.decoratePost(data.post),
-        comments: (data.comments || []).map((comment) => this.decorateComment(comment)),
+        comments,
         loading: false
       });
       api.getViewData(this.postId).catch(() => {});
@@ -83,13 +133,13 @@ Page({
   onLike() {
     if (!api.getUser()) return this.goAuth();
     const nextLiked = !(this.data.post && this.data.post.liked);
-    api.toggleLike(this.postId, nextLiked).then(() => this.load()).catch(() => wx.showToast({ title: '操作失败', icon: 'none' }));
+    api.toggleLike(this.postId, nextLiked).then(() => this.load(false)).catch(() => wx.showToast({ title: '操作失败', icon: 'none' }));
   },
 
   onFavorite() {
     if (!api.getUser()) return this.goAuth();
     const nextFavorited = !(this.data.post && this.data.post.favorited);
-    api.toggleFavorite(this.postId, nextFavorited).then(() => this.load()).catch(() => wx.showToast({ title: '操作失败', icon: 'none' }));
+    api.toggleFavorite(this.postId, nextFavorited).then(() => this.load(false)).catch(() => wx.showToast({ title: '操作失败', icon: 'none' }));
   },
 
   onFocus() {
@@ -147,7 +197,10 @@ Page({
       await api.addComment(this.postId, text, this.data.replyTarget, this.data.anonymity);
       this.setData({ commentText: '', replyTarget: null, sending: false });
       wx.showToast({ title: '已发布', icon: 'none' });
-      this.load();
+      // Refresh only the comment list. Calling load() would swap the whole
+      // page to a skeleton and force the reader back to the top.
+      await this.refreshComments();
+      this.startCommentPolling();
     } catch (error) {
       this.setData({ sending: false });
       wx.showToast({ title: '发送失败', icon: 'none' });
@@ -180,7 +233,7 @@ Page({
     const pinned = Boolean(this.data.post && this.data.post.pinnedAt);
     api.pinPost(this.postId, !pinned).then(() => {
       wx.showToast({ title: pinned ? '已取消置顶' : '已置顶', icon: 'none' });
-      this.load();
+      this.load(false);
     }).catch((error) => {
       const message = (error && error.message) || '置顶失败';
       if (message.includes('置顶条数')) {

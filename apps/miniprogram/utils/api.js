@@ -188,6 +188,8 @@ function normalizeComment(comment) {
       const replyAuthor = Object.assign({}, reply.author || {});
       replyAuthor.avatar = replyAuthor.avatar || '';
       replyAuthor.initial = initial(replyAuthor.isAnonymous ? replyAuthor.alias : replyAuthor.nickname);
+      replyAuthor.isAi = Boolean(replyAuthor.isAi);
+      replyAuthor.aiPersona = replyAuthor.aiPersona || '';
       return Object.assign({}, reply, { author: replyAuthor, time: reply.time || reply.createdAt });
     })
   });

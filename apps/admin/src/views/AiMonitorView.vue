@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
 import { getAiConversation, getAiConversations } from '../api';
 import type { AiConversation, AiConversationDetail } from '../types';
 
@@ -8,10 +8,25 @@ const activeId = ref('');
 const detail = ref<AiConversationDetail | null>(null);
 const loading = ref(false);
 const error = ref('');
+const messagesEl = ref<HTMLElement | null>(null);
+const stickBottom = ref(true);
 let timer: number | undefined;
 
 const active = computed(() => conversations.value.find((item) => item.id === activeId.value) || null);
 const onlineCount = computed(() => conversations.value.filter((item) => item.online).length);
+
+function onMessagesScroll() {
+  const el = messagesEl.value;
+  if (!el) return;
+  stickBottom.value = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+}
+
+async function scrollToBottom(force = false) {
+  await nextTick();
+  if (!force && !stickBottom.value) return;
+  const el = messagesEl.value;
+  if (el) el.scrollTop = el.scrollHeight;
+}
 
 function clock(value?: string) {
   if (!value) return '';
@@ -34,11 +49,12 @@ async function loadList() {
   }
 }
 
-async function loadDetail(id: string, silent = false) {
+async function loadDetail(id: string, silent = false, forceBottom = false) {
   if (!silent) loading.value = true;
   try {
     detail.value = await getAiConversation(id);
     error.value = '';
+    await scrollToBottom(forceBottom);
   } catch (err) {
     if (!silent) error.value = (err as Error).message;
   } finally {
@@ -48,7 +64,8 @@ async function loadDetail(id: string, silent = false) {
 
 async function select(id: string) {
   activeId.value = id;
-  await loadDetail(id);
+  stickBottom.value = true;
+  await loadDetail(id, false, true);
 }
 
 onMounted(async () => {
@@ -123,7 +140,7 @@ onBeforeUnmount(() => {
           <span class="count">{{ active.messageCount }} 条消息</span>
         </div>
 
-        <div v-if="detail" class="messages">
+        <div v-if="detail" ref="messagesEl" class="messages" @scroll="onMessagesScroll">
           <article v-for="message in detail.messages" :key="message.id" class="message" :class="message.role">
             <div class="bubble">
               <p>{{ message.content }}</p>
@@ -157,7 +174,7 @@ h1 { margin: 0; font-size: 34px; letter-spacing: .02em; color: #1e3734; }
 .dot.on { background: #22a06b; box-shadow: 0 0 0 4px rgba(34, 160, 107, .12); }
 .dot.off { background: #d86b63; box-shadow: 0 0 0 4px rgba(216, 107, 99, .1); }
 .error { padding: 12px 16px; background: #fff2ee; color: #b64737; border-radius: 12px; margin: 0 0 16px; }
-.monitor { height: min(680px, calc(100vh - 210px)); min-height: 460px; display: grid; grid-template-columns: 300px minmax(0, 1fr); border: 1px solid #e7e1d8; border-radius: 20px; overflow: hidden; background: #fffdf9; box-shadow: 0 18px 50px rgba(42, 54, 48, .06); }
+.monitor { height: min(680px, calc(100vh - 290px)); min-height: 420px; display: grid; grid-template-columns: 300px minmax(0, 1fr); border: 1px solid #e7e1d8; border-radius: 20px; overflow: hidden; background: #fffdf9; box-shadow: 0 18px 50px rgba(42, 54, 48, .06); }
 .conversation-list { border-right: 1px solid #eee8df; background: #faf7f1; overflow-y: auto; }
 .list-head { display: flex; align-items: center; justify-content: space-between; padding: 18px 18px 12px; color: #47615a; font-size: 13px; }
 .list-head span { color: #9aa69f; font-size: 12px; }
@@ -175,14 +192,14 @@ h1 { margin: 0; font-size: 34px; letter-spacing: .02em; color: #1e3734; }
 .conversation-top strong { color: #2f4740; font-size: 13px; }
 .conversation-top time { color: #9ba69f; font-size: 10px; white-space: nowrap; }
 .last { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: #8b9890; font-size: 12px; margin-top: 5px; }
-.chat-panel { display: flex; flex-direction: column; min-width: 0; background: #fffdf9; }
-.chat-head { display: flex; justify-content: space-between; align-items: center; padding: 16px 22px; border-bottom: 1px solid #eee8df; }
+.chat-panel { display: flex; flex-direction: column; min-width: 0; min-height: 0; height: 100%; overflow: hidden; background: #fffdf9; }
+.chat-head { flex: 0 0 auto; display: flex; justify-content: space-between; align-items: center; padding: 16px 22px; border-bottom: 1px solid #eee8df; }
 .chat-user { display: flex; align-items: center; gap: 11px; }
 .chat-user strong { color: #2f4740; font-size: 14px; }
 .chat-user p { margin: 3px 0 0; color: #8a9892; font-size: 11px; }
 .count { color: #9aa69f; font-size: 12px; }
-.messages { flex: 1; overflow-y: auto; padding: 22px; display: flex; flex-direction: column; gap: 14px; }
-.message { max-width: 78%; display: flex; flex-direction: column; gap: 5px; }
+.messages { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 22px; display: flex; flex-direction: column; gap: 14px; }
+.message { flex: 0 0 auto; max-width: 78%; display: flex; flex-direction: column; gap: 5px; }
 .message.user { align-self: flex-end; align-items: flex-end; }
 .message.assistant { align-self: flex-start; }
 .bubble { padding: 11px 14px; border-radius: 14px; font-size: 13px; line-height: 1.75; color: #354a43; background: #f5f1e9; border: 1px solid #eee7db; }

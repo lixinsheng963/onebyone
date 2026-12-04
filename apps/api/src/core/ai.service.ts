@@ -158,7 +158,7 @@ export class AiService implements OnModuleInit, OnModuleDestroy {
   }
 
   async onCommentCreated(postId: string, commentId: string, text: string): Promise<void> {
-    const mention = String(text || '').match(/@(袅袅|囡囡)(?=\s|，|。|！|？|,|\.|!|\?|$)/);
+    const mention = String(text || '').match(/@(袅袅|鸟鸟|鸾鸾|囡囡)(?=\s|，|。|！|？|,|\.|!|\?|$)/);
     if (!mention) return;
     if (this.replying.has(commentId) || this.store.hasAiReply(commentId)) return;
     this.replying.add(commentId);
@@ -166,7 +166,7 @@ export class AiService implements OnModuleInit, OnModuleDestroy {
       const post = this.store.getPostRecord(postId);
       const comment = this.store.getCommentRecord(commentId);
       if (!post || !comment) return;
-      const persona = AI_PERSONAS.find((item) => item.nickname === mention[1]) || AI_PERSONAS[0];
+      const persona = mention[1] === '囡囡' ? AI_PERSONAS[1] : AI_PERSONAS[0];
       const reply = await this.deepseek.chat(
         '你是校园社区里的 AI 同学，正在回复一条 @ 你的评论。只回应评论内容，不泄露任何用户真实身份，不编造事实；语气自然、简短、友好，不超过 80 字。不要自称真人。',
         `帖子内容：${post.text.slice(0, 800)}\n评论内容：${comment.text.slice(0, 300)}\n请以 ${persona.nickname} 的身份回复。`,
@@ -304,6 +304,12 @@ export class AiService implements OnModuleInit, OnModuleDestroy {
     const conversation = this.getOrCreateConversation(user);
     this.addMessage(conversation.id, 'user', text, []);
 
+    if (/你是谁|你叫什么|你的名字|介绍一下你自己|你是哪位/.test(text)) {
+      const answer = '我是鸾鸾，很高兴为你服务。我可以帮你从校园分享里找食堂、图书馆、社团和活动信息。';
+      this.addMessage(conversation.id, 'assistant', answer, []);
+      return { answer, citations: [], conversationId: conversation.id };
+    }
+
     const chunks = await this.search(text, 5);
     if (!chunks.length) {
       const answer = '我在校园里暂时没有找到和这个问题相关的分享。你可以换个说法，或者去首页看看大家的日常。';
@@ -317,7 +323,7 @@ export class AiService implements OnModuleInit, OnModuleDestroy {
       .join('\n\n');
     const answer =
       (await this.deepseek.chat(
-        '你是校园日常分享社区的 AI 客服。只能依据“来源”回答，不得编造；如果来源不足，直接说没有找到。不要透露匿名作者的任何真实身份，匿名内容只能称为“匿名用户”。回答使用简洁自然的中文，可带 1-4 句；需要引用时在句末标注 [来源1]。不要输出推理过程。',
+        '你是“鸾鸾”，校园日常分享社区的 AI 客服。用户问你是谁时，明确回答：“我是鸾鸾，很高兴为你服务”。只能依据“来源”回答，不得编造；如果来源不足，直接说没有找到。不要透露匿名作者的任何真实身份，匿名内容只能称为“匿名用户”。回答使用简洁自然的中文，可带 1-4 句；需要引用时在句末标注 [来源1]。不要输出推理过程。',
         `用户问题：${text}\n\n来源：\n${context}\n\n请回答。`,
         500
       )) || `我找到了一些相关分享：${chunks[0].text.slice(0, 120)}`;

@@ -32,7 +32,7 @@ import { comments as seedComments, moderationCases as seedCases, notices as seed
 export const ALLOWED_SCHOOL = '湖南人文科技学院';
 
 export const AI_PERSONAS = [
-  { id: 'u_ai_niaoniao', nickname: '袅袅', bio: 'AI 校园陪伴员，喜欢把校园里的小事说得温柔一点。' },
+  { id: 'u_ai_niaoniao', nickname: '鸾鸾', bio: 'AI 校园陪伴员，喜欢把校园里的小事说得温柔一点。' },
   { id: 'u_ai_nuannuan', nickname: '囡囡', bio: 'AI 校园观察员，负责接住每一份认真分享的心情。' }
 ] as const;
 const NICKNAME_PREFIXES = ['同学', '校园', '青禾', '南风', '星野', '小鹿', '拾光', '木棉'];
@@ -611,7 +611,14 @@ export class CampusStore {
   ensureAiUsers(): User[] {
     let added = false;
     for (const persona of AI_PERSONAS) {
-      if (this.users.some((user) => user.id === persona.id)) continue;
+      const existing = this.users.find((user) => user.id === persona.id);
+      if (existing) {
+        if (existing.nickname !== persona.nickname) {
+          existing.nickname = persona.nickname;
+          added = true;
+        }
+        continue;
+      }
       this.users.push({
         id: persona.id,
         publicId: persona.id,

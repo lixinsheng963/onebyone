@@ -106,6 +106,6 @@
   </view>
   <view class="ai-fab" bindtap="onOpenAi" aria-label="打开校园 AI 客服">
     <text class="ai-fab-mark">AI</text>
-    <text class="ai-fab-text">校园客服</text>
+    <text class="ai-fab-text">AI鸾鸾</text>
   </view>
 </view>

@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onErrorCaptured, onMounted, ref, watch } from 'vue';
 import { adminLogin, adminLogout, clearToken, getAdminMe, getDashboard, getOfficialAccounts, getReports, hasToken } from './api';
 import type { AdminRole } from './types';
+import AiMonitorView from './views/AiMonitorView.vue';
 import AuditLogsView from './views/AuditLogsView.vue';
 import AppealsView from './views/AppealsView.vue';
 import AppealHistoryView from './views/AppealHistoryView.vue';
@@ -16,7 +17,7 @@ import ReportsView from './views/ReportsView.vue';
 import TeamView from './views/TeamView.vue';
 import UsersView from './views/UsersView.vue';
 
-type ViewKey = 'dashboard' | 'moderation' | 'users' | 'appeals' | 'appealHistory' | 'official' | 'notices' | 'reports' | 'ranking' | 'interest' | 'invites' | 'audit' | 'team';
+type ViewKey = 'dashboard' | 'moderation' | 'users' | 'appeals' | 'appealHistory' | 'official' | 'notices' | 'reports' | 'ranking' | 'interest' | 'invites' | 'audit' | 'aiMonitor' | 'team';
 
 const nav: Array<{ key: ViewKey; label: string; en: string; icon: string }> = [
   { key: 'dashboard', label: '概览', en: 'Overview', icon: '◒' },
@@ -31,6 +32,7 @@ const nav: Array<{ key: ViewKey; label: string; en: string; icon: string }> = [
   { key: 'interest', label: '兴趣抓取', en: 'Interest', icon: '⌖' },
   { key: 'invites', label: '邀请码', en: 'Invites', icon: '⌁' },
   { key: 'audit', label: '审计日志', en: 'Audit', icon: '◫' },
+  { key: 'aiMonitor', label: 'AI对话监控', en: 'AI Monitor', icon: '◉' },
   { key: 'team', label: '团队权限', en: 'Team', icon: '◎' }
 ];
 
@@ -49,7 +51,7 @@ const loginError = ref('');
 const login = ref({ email: '', password: '', totp: '' });
 const badgeCounts = ref({ moderation: 0, official: 0, reports: 0 });
 let badgeTimer: number | undefined;
-const views = { dashboard: DashboardView, moderation: ModerationView, users: UsersView, appeals: AppealsView, appealHistory: AppealHistoryView, official: OfficialView, notices: NoticesView, reports: ReportsView, ranking: RankingView, interest: InterestView, invites: InviteCodesView, audit: AuditLogsView, team: TeamView };
+const views = { dashboard: DashboardView, moderation: ModerationView, users: UsersView, appeals: AppealsView, appealHistory: AppealHistoryView, official: OfficialView, notices: NoticesView, reports: ReportsView, ranking: RankingView, interest: InterestView, invites: InviteCodesView, audit: AuditLogsView, aiMonitor: AiMonitorView, team: TeamView };
 const visibleNav = computed(() => nav.filter((item) => roleNav[role.value].includes(item.key)));
 const currentView = computed(() => views[active.value]);
 const current = computed(() => (visibleNav.value.find((item) => item.key === active.value) || visibleNav.value[0])!);
@@ -166,7 +168,7 @@ function reloadPage() {
         <h1>把今天的小事，<br />认真地接下来。</h1>
         <p>内容审核、官方通知、热度配置。所有判断留痕，所有操作可回看。</p>
       </div>
-      <div class="login-foot">2C4G · 单校版 · v0.3.0-rc.18</div>
+      <div class="login-foot">2C4G · 单校版 · v0.3.0-rc.19</div>
     </div>
     <div class="login-panel">
       <div class="login-form">
@@ -228,7 +230,7 @@ function reloadPage() {
             <p>{{ role === 'school_reviewer' ? '学校审核人' : role === 'content_reviewer' ? '内容审核员' : '平台管理员' }}</p>
           </div>
         </div>
-        <div class="side-meta">v0.3.0-rc.18 · 单校运营台</div>
+        <div class="side-meta">v0.3.0-rc.19 · 单校运营台</div>
       </div>
     </aside>
 

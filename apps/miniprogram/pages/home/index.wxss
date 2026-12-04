@@ -274,3 +274,36 @@
   height: 1rpx;
   background: #e7e1d5;
 }
+
+.ai-fab {
+  position: fixed;
+  right: 26rpx;
+  bottom: calc(130rpx + env(safe-area-inset-bottom));
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  gap: 9rpx;
+  padding: 12rpx 18rpx 12rpx 12rpx;
+  border-radius: 40rpx;
+  background: rgba(47, 85, 75, 0.95);
+  box-shadow: 0 10rpx 28rpx rgba(35, 60, 51, 0.28);
+}
+
+.ai-fab-mark {
+  width: 44rpx;
+  height: 44rpx;
+  border-radius: 50%;
+  background: #f6efe2;
+  color: #2f554b;
+  font-size: 18rpx;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ai-fab-text {
+  color: #fbf8f1;
+  font-size: 22rpx;
+  letter-spacing: 1rpx;
+}

@@ -216,6 +216,10 @@ Page({
     wx.navigateTo({ url: '/pages/auth/index' });
   },
 
+  onOpenAi() {
+    wx.navigateTo({ url: '/pages/ai/index' });
+  },
+
   onPublish() {
     wx.switchTab({ url: '/pages/publish/index' });
   },

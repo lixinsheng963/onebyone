@@ -1,0 +1,61 @@
+<view class="ai-page safe-page">
+  <view class="ai-head">
+    <view class="ai-avatar">AI</view>
+    <view class="ai-head-copy">
+      <view class="ai-title">校园 AI 客服</view>
+      <view class="ai-sub">基于已发布的校园分享回答 · 匿名内容不会暴露身份</view>
+    </view>
+  </view>
+
+  <scroll-view scroll-y class="ai-messages" scroll-into-view="{{scrollIntoView}}" enhanced show-scrollbar="{{false}}">
+    <view wx:if="{{loading}}" class="ai-empty">正在加载对话…</view>
+    <block wx:elif="{{messages.length}}">
+      <view wx:for="{{messages}}" wx:key="id" class="ai-message {{item.role}}">
+        <view wx:if="{{item.role === 'assistant'}}" class="ai-mini">AI</view>
+        <view class="ai-bubble-wrap">
+          <view class="ai-bubble">
+            <text selectable>{{item.content}}</text>
+          </view>
+          <view wx:if="{{item.citations.length}}" class="ai-sources">
+            <view class="ai-sources-title">参考的校园分享</view>
+            <view
+              wx:for="{{item.citations}}"
+              wx:for-item="citation"
+              wx:key="postId"
+              class="ai-source press"
+              data-id="{{citation.postId}}"
+              bindtap="onOpenPost"
+            >
+              <view class="ai-source-title">{{citation.title}}</view>
+              <view class="ai-source-meta">{{citation.author}} · {{citation.dateText}}</view>
+            </view>
+          </view>
+        </view>
+      </view>
+      <view wx:if="{{sending}}" class="ai-message assistant">
+        <view class="ai-mini">AI</view>
+        <view class="ai-typing">正在翻校园里的分享…</view>
+      </view>
+    </block>
+    <view wx:else class="ai-empty">
+      <view class="ai-empty-title serif">今天想聊点什么？</view>
+      <view class="ai-empty-sub">可以问食堂、图书馆、社团、校园活动，我会从真实分享里找答案。</view>
+    </view>
+    <view wx:if="{{error}}" class="ai-error">{{error}}</view>
+    <view id="message-end" class="ai-end"></view>
+  </scroll-view>
+
+  <view class="ai-composer">
+    <input
+      class="ai-input"
+      value="{{input}}"
+      placeholder="问问校园里的日常…"
+      placeholder-class="ai-placeholder"
+      confirm-type="send"
+      bindinput="onInput"
+      bindconfirm="onSend"
+      maxlength="500"
+    />
+    <button class="ai-send {{input ? 'ready' : ''}}" bindtap="onSend" loading="{{sending}}" disabled="{{sending}}">发送</button>
+  </view>
+</view>

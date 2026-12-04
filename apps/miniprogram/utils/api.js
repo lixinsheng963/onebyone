@@ -179,6 +179,8 @@ function normalizeComment(comment) {
   const author = Object.assign({}, comment.author || {});
   author.avatar = author.avatar || '';
   author.initial = initial(author.isAnonymous ? author.alias : author.nickname);
+  author.isAi = Boolean(author.isAi);
+  author.aiPersona = author.aiPersona || '';
   return Object.assign({}, comment, {
     author,
     time: comment.time || comment.createdAt,
@@ -376,6 +378,27 @@ function submitAppeal(data) {
   return request('/appeals', 'POST', data);
 }
 
+function getAiHistory() {
+  if (!config.useRemote) return Promise.resolve({ items: [] });
+  return request('/ai/history', 'GET');
+}
+
+function aiChat(message) {
+  if (!config.useRemote) {
+    return Promise.resolve({
+      answer: '这是一条本地演示回复。',
+      citations: [],
+      conversationId: 'demo'
+    });
+  }
+  return request('/ai/chat', 'POST', { message });
+}
+
+function aiPresence(online) {
+  if (!config.useRemote) return Promise.resolve({ online: Boolean(online) });
+  return request('/ai/presence', 'POST', { online: Boolean(online) });
+}
+
 module.exports = {
   checkInvite,
   login,
@@ -406,5 +429,8 @@ module.exports = {
   getViewData,
   createReport,
   submitAppeal,
+  getAiHistory,
+  aiChat,
+  aiPresence,
   config
 };

@@ -17,6 +17,7 @@ import {
 } from '@nestjs/common';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { adminTokenFrom, assertEnum, assertId, ok, optionalText, requireText } from '../common';
+import { AiService } from '../core/ai.service';
 import { AuthorizationService } from '../core/authorization.service';
 import { LoginThrottleService } from '../core/login-throttle.service';
 import { StoreService } from '../core/store.service';
@@ -27,7 +28,8 @@ export class AdminController {
   constructor(
     private readonly store: StoreService,
     private readonly loginThrottle: LoginThrottleService,
-    private readonly authorizations: AuthorizationService
+    private readonly authorizations: AuthorizationService,
+    private readonly ai: AiService
   ) {}
 
   @Post('auth/login')
@@ -77,6 +79,20 @@ export class AdminController {
   dashboard(@Req() req: FastifyRequest) {
     this.requireAdmin(req);
     return ok(this.store.adminStats());
+  }
+
+  @Get('ai-monitor/conversations')
+  aiConversations(@Req() req: FastifyRequest) {
+    this.requireAdmin(req, ['platform_admin']);
+    return ok({ items: this.ai.listConversations() });
+  }
+
+  @Get('ai-monitor/conversations/:conversationId')
+  aiConversation(@Req() req: FastifyRequest, @Param('conversationId') conversationId: string) {
+    this.requireAdmin(req, ['platform_admin']);
+    const result = this.ai.getConversation(conversationId);
+    if (!result) throw new BadRequestException('会话不存在');
+    return ok(result);
   }
 
   @Get('users')
@@ -132,6 +148,9 @@ export class AdminController {
       throw error;
     }
     if (!result) throw new BadRequestException('审核记录不存在');
+    if (decision === 'approved' && result.targetType === 'post') {
+      void this.ai.onPostApproved(result.targetId).catch(() => undefined);
+    }
     await this.audit(req, 'moderation.decision', 'moderation_case', caseId, before, result, identity);
     return ok(result);
   }

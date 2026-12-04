@@ -1,6 +1,7 @@
 import { BadRequestException, Body, Controller, Delete, ForbiddenException, Get, NotFoundException, Param, Post, Req, UnauthorizedException } from '@nestjs/common';
 import type { FastifyRequest } from 'fastify';
 import { assertId, ok, optionalText, requireText, stringList, tokenFrom } from '../common';
+import { AiService } from '../core/ai.service';
 import { DeepSeekService } from '../core/deepseek.service';
 import { mergeModeration } from '../core/moderation';
 import { StorageService } from '../core/storage.service';
@@ -13,7 +14,8 @@ export class PostsController {
     private readonly store: StoreService,
     private readonly deepseek: DeepSeekService,
     private readonly wechat: WechatSafetyService,
-    private readonly storage: StorageService
+    private readonly storage: StorageService,
+    private readonly ai: AiService
   ) {}
 
   @Get('comments/:commentId/replies')
@@ -96,6 +98,7 @@ export class PostsController {
     } catch {
       // 兴趣勾子失败不能影响内容发布。
     }
+    void this.ai.onPostPublished(created!.post.id).catch(() => undefined);
     return ok(created!);
   }
 
@@ -168,6 +171,7 @@ export class PostsController {
     assertId(publicId, '内容');
     try {
       const media = this.store.deletePost(publicId, tokenFrom(req));
+      this.ai.removePost(publicId);
       await this.storage.deleteMedia(media);
       return ok({ deleted: true });
     } catch (error) {
@@ -251,6 +255,7 @@ export class PostsController {
     } catch {
       // 兴趣勾子失败不能影响评论发布。
     }
+    void this.ai.onCommentCreated(publicId, created!.comment.id, text).catch(() => undefined);
     return ok(created!);
   }
 }

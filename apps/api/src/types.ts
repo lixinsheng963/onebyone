@@ -379,3 +379,35 @@ export interface CommentThread {
   label: string;
   latestAt: string;
 }
+
+export interface AiCitation {
+  postId: string;
+  title: string;
+  author: string;
+  createdAt: string;
+  snippet: string;
+}
+
+export interface AiMessageView {
+  id: string;
+  role: 'user' | 'assistant';
+  content: string;
+  citations: AiCitation[];
+  createdAt: string;
+}
+
+export interface AiConversationView {
+  id: string;
+  userId: string;
+  userName: string;
+  avatar: string;
+  online: boolean;
+  lastMessage: string;
+  lastMessageAt: string;
+  messageCount: number;
+}
+
+export interface AiConversationDetail {
+  conversation: AiConversationView;
+  messages: AiMessageView[];
+}

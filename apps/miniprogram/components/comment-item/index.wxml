@@ -6,6 +6,7 @@
       <view class="author-row">
         <text class="comment-author">{{comment.author.isAnonymous ? comment.author.alias : comment.author.nickname}}</text>
         <text wx:if="{{comment.author.isOfficial}}" class="official">官方</text>
+        <text wx:if="{{comment.author.isAi}}" class="ai-badge">AI</text>
         <text class="comment-time">{{comment.timeText}}</text>
       </view>
       <view class="comment-text">{{comment.text}}</view>
@@ -27,6 +28,7 @@
           <view class="reply-copy">
             <view class="reply-head">
               <text class="reply-author">{{item.author.isAnonymous ? item.author.alias : item.author.nickname}}</text>
+              <text wx:if="{{item.author.isAi}}" class="ai-badge">AI</text>
               <text wx:if="{{item.replyTo}}" class="reply-to">回复 @{{item.replyTo}}</text>
               <text class="comment-time">{{item.timeText}}</text>
             </view>

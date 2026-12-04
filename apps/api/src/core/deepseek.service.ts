@@ -270,4 +270,82 @@ export class DeepSeekService {
       clearTimeout(timeout);
     }
   }
+
+  async describeImage(imageUrl: string): Promise<string> {
+    const apiKey = process.env.DEEPSEEK_API_KEY;
+    if (!apiKey || !imageUrl) return '';
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), Number(process.env.DEEPSEEK_TIMEOUT_MS || 8000));
+    const base = (process.env.DEEPSEEK_BASE_URL || 'https://api.deepseek.com').replace(/\/$/, '');
+    const model = process.env.DEEPSEEK_VISION_MODEL || process.env.DEEPSEEK_MODEL || 'deepseek-flash';
+    try {
+      const response = await fetch(`${base}/chat/completions`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${apiKey}` },
+        signal: controller.signal,
+        body: JSON.stringify({
+          model,
+          temperature: 0.2,
+          max_tokens: 220,
+          thinking: { type: 'disabled' },
+          messages: [
+            {
+              role: 'system',
+              content:
+                '你是校园内容索引助手。只客观描述图片中与校园生活、场景、物品、活动有关的信息，便于之后按语义检索。不要识别或猜测任何人的真实身份、姓名、学号、联系方式；不要输出隐私信息。只输出一段不超过 120 字的中文描述。'
+            },
+            {
+              role: 'user',
+              content: [
+                { type: 'text', text: '请描述这张图片，用于校园内容检索。' },
+                { type: 'image_url', image_url: { url: imageUrl } }
+              ]
+            }
+          ]
+        })
+      });
+      if (!response.ok) return '';
+      const payload = (await response.json()) as any;
+      const content = payload?.choices?.[0]?.message?.content;
+      return typeof content === 'string' ? content.trim().slice(0, 300) : '';
+    } catch {
+      return '';
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+
+  async chat(system: string, user: string, maxTokens = 500): Promise<string> {
+    const apiKey = process.env.DEEPSEEK_API_KEY;
+    if (!apiKey) return '';
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), Number(process.env.DEEPSEEK_TIMEOUT_MS || 8000));
+    const base = (process.env.DEEPSEEK_BASE_URL || 'https://api.deepseek.com').replace(/\/$/, '');
+    const model = process.env.DEEPSEEK_MODEL || 'deepseek-flash';
+    try {
+      const response = await fetch(`${base}/chat/completions`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${apiKey}` },
+        signal: controller.signal,
+        body: JSON.stringify({
+          model,
+          temperature: 0.5,
+          max_tokens: maxTokens,
+          thinking: { type: 'disabled' },
+          messages: [
+            { role: 'system', content: system },
+            { role: 'user', content: user }
+          ]
+        })
+      });
+      if (!response.ok) return '';
+      const payload = (await response.json()) as any;
+      const content = payload?.choices?.[0]?.message?.content;
+      return typeof content === 'string' ? content.trim() : '';
+    } catch {
+      return '';
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
 }

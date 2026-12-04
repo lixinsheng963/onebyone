@@ -30,6 +30,11 @@ import type {
 import { comments as seedComments, moderationCases as seedCases, notices as seedNotices, notifications as seedNotifications, posts as seedPosts, reports as seedReports, topics as seedTopics, users as seedUsers } from '../data/seed';
 
 export const ALLOWED_SCHOOL = '湖南人文科技学院';
+
+export const AI_PERSONAS = [
+  { id: 'u_ai_niaoniao', nickname: '袅袅', bio: 'AI 校园陪伴员，喜欢把校园里的小事说得温柔一点。' },
+  { id: 'u_ai_nuannuan', nickname: '囡囡', bio: 'AI 校园观察员，负责接住每一份认真分享的心情。' }
+] as const;
 const NICKNAME_PREFIXES = ['同学', '校园', '青禾', '南风', '星野', '小鹿', '拾光', '木棉'];
 const NICKNAME_SUFFIX = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 import { computeHeat } from './heat';
@@ -454,7 +459,7 @@ export class CampusStore {
         .map((account) => account.userId)
     );
     return this.users
-      .filter((user) => !/^u_official(_|$)/.test(user.id) && !pendingOfficialUserIds.has(user.id))
+      .filter((user) => !/^u_official(_|$)/.test(user.id) && !user.id.startsWith('u_ai_') && !pendingOfficialUserIds.has(user.id))
       .map((user) => {
         const relatedReports = this.reports
           .filter((report) => report.status === 'resolved' && this.reportTargetUserId(report) === user.id)
@@ -601,6 +606,89 @@ export class CampusStore {
     return (Array.isArray(mediaIds) ? mediaIds : [])
       .map((mediaId) => this.media.find((item) => item.id === mediaId && item.ownerId === ownerId))
       .filter((item): item is Media => Boolean(item));
+  }
+
+  ensureAiUsers(): User[] {
+    let added = false;
+    for (const persona of AI_PERSONAS) {
+      if (this.users.some((user) => user.id === persona.id)) continue;
+      this.users.push({
+        id: persona.id,
+        publicId: persona.id,
+        nickname: persona.nickname,
+        avatar: '',
+        role: 'creator',
+        level: 'L3',
+        isOfficial: false,
+        status: 'active',
+        school: ALLOWED_SCHOOL,
+        schoolSelectedAt: nowIso(),
+        admittedAt: nowIso(),
+        createdAt: nowIso()
+      });
+      added = true;
+    }
+    if (added) this.changed();
+    return this.users.filter((user) => user.id.startsWith('u_ai_'));
+  }
+
+  getPublishedPosts(): Post[] {
+    return this.posts.filter((post) => post.status === 'published');
+  }
+
+  getUserById(userId: string): User | undefined {
+    return this.users.find((user) => user.id === userId);
+  }
+
+  getPostRecord(publicId: string): Post | undefined {
+    return this.posts.find((post) => post.id === publicId);
+  }
+
+  getCommentRecord(commentId: string): Comment | undefined {
+    return this.comments.find((comment) => comment.id === commentId);
+  }
+
+  hasAiComment(postId: string): boolean {
+    return this.comments.some(
+      (comment) => comment.postId === postId && comment.status === 'published' && comment.authorId.startsWith('u_ai_')
+    );
+  }
+
+  hasAiReply(parentId: string): boolean {
+    return this.comments.some(
+      (comment) => comment.parentId === parentId && comment.status === 'published' && comment.authorId.startsWith('u_ai_')
+    );
+  }
+
+  createAiComment(postId: string, aiUserId: string, text: string, parentId?: string): Comment {
+    const post = this.posts.find((item) => item.id === postId);
+    if (!post || post.status !== 'published') throw new Error('NOT_FOUND');
+    if (!post.commentsEnabled) throw new Error('COMMENTS_CLOSED');
+    if (!this.users.some((user) => user.id === aiUserId && user.id.startsWith('u_ai_'))) throw new Error('AI_USER_NOT_FOUND');
+    const parent = parentId ? this.comments.find((comment) => comment.id === parentId) : undefined;
+    const comment: Comment = {
+      id: id('c'),
+      postId,
+      authorId: aiUserId,
+      rootId: parent ? (parent.rootId ?? parent.id) : undefined,
+      parentId: parent?.id,
+      replyToUserId: parent?.authorId,
+      text: String(text || '').trim(),
+      anonymity: false,
+      status: 'published',
+      risk: 'P3',
+      likeCount: 0,
+      createdAt: nowIso()
+    };
+    this.comments.push(comment);
+    post.commentCount += 1;
+    post.uniqueCommenters = new Set(
+      this.comments
+        .filter((item) => item.postId === post.id && item.status === 'published' && item.authorId !== post.authorId)
+        .map((item) => item.authorId)
+    ).size;
+    this.changed();
+    return comment;
   }
 
   createPost(input: CreatePostInput, token?: string, aiModeration?: ModerationResult | null): { post: Post; moderation: ModerationCase | null; message: string } {
@@ -2006,7 +2094,9 @@ export class CampusStore {
         avatar: comment.anonymity ? '' : author.avatar,
         alias: comment.anonymity ? comment.anonymousAlias : undefined,
         isAnonymous: comment.anonymity,
-        isOfficial: author.isOfficial
+        isOfficial: author.isOfficial,
+        isAi: author.id.startsWith('u_ai_'),
+        aiPersona: author.id.startsWith('u_ai_') ? author.nickname : undefined
       },
       replyToNickname: replyTo ? (replyToAnonymous ? '匿名同学' : replyTo.nickname) : undefined,
       likeCount: comment.likeCount,

@@ -47,6 +47,15 @@
   font-size: 17rpx;
 }
 
+.ai-badge {
+  padding: 1rpx 7rpx;
+  border-radius: 5rpx;
+  color: #276557;
+  background: #e4f1ea;
+  font-size: 17rpx;
+  font-weight: 600;
+}
+
 .comment-time {
   margin-left: auto;
   color: #9b9f99;

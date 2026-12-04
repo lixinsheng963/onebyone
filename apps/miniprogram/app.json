@@ -11,7 +11,8 @@
     "pages/report/index",
     "pages/appeal/index",
     "pages/settings/index",
-    "pages/guidelines/index"
+    "pages/guidelines/index",
+    "pages/ai/index"
   ],
   "permission": {
     "scope.userLocation": {

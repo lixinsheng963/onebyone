@@ -89,6 +89,38 @@ export interface ModerationCase {
   decidedAt?: string;
 }
 
+export interface AiCitation {
+  postId: string;
+  title: string;
+  author: string;
+  createdAt: string;
+  snippet: string;
+}
+
+export interface AiMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  content: string;
+  citations: AiCitation[];
+  createdAt: string;
+}
+
+export interface AiConversation {
+  id: string;
+  userId: string;
+  userName: string;
+  avatar: string;
+  online: boolean;
+  lastMessage: string;
+  lastMessageAt: string;
+  messageCount: number;
+}
+
+export interface AiConversationDetail {
+  conversation: AiConversation;
+  messages: AiMessage[];
+}
+
 export interface Notice {
   id: string;
   title: string;

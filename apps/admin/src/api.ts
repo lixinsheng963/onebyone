@@ -1,4 +1,4 @@
-import type { AdminIdentity, AdminOperator, AdminUser, Appeal, AuditLog, HotItem, InterestHook, InterestHookDetail, InviteCode, ModerationCase, Notice, OfficialAccount, RankingConfig, Report } from './types';
+import type { AdminIdentity, AdminOperator, AdminUser, AiConversation, AiConversationDetail, Appeal, AuditLog, HotItem, InterestHook, InterestHookDetail, InviteCode, ModerationCase, Notice, OfficialAccount, RankingConfig, Report } from './types';
 
 const BASE = import.meta.env.VITE_API_BASE || '/api/v1';
 const TOKEN_KEY = 'campus_admin_token';
@@ -348,4 +348,13 @@ export async function revokeInviteCode(id: number) {
 
 export async function getAuditLogs(limit = 100): Promise<AuditLog[]> {
   return request<AuditLog[]>(`/admin/audit-logs?limit=${limit}`);
+}
+
+export async function getAiConversations(): Promise<AiConversation[]> {
+  const data = await request<{ items: AiConversation[] }>('/admin/ai-monitor/conversations');
+  return data.items || [];
+}
+
+export async function getAiConversation(id: string): Promise<AiConversationDetail> {
+  return request<AiConversationDetail>(`/admin/ai-monitor/conversations/${encodeURIComponent(id)}`);
 }

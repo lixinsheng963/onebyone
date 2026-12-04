@@ -1504,7 +1504,14 @@ export class StoreService extends CampusStore implements OnModuleDestroy {
     }
     for (const comment of changed) {
       const postId = this.postIds.get(comment.postId);
-      const authorId = this.userIds.get(comment.authorId);
+      let authorId = this.userIds.get(comment.authorId);
+      if (!authorId) {
+        const author = this.getUserById(comment.authorId);
+        if (author) {
+          await this.syncUsers(connection, [], [author]);
+          authorId = this.userIds.get(comment.authorId);
+        }
+      }
       if (!postId || !authorId) throw new Error(`MYSQL_COMMENT_RELATION_MISSING:${comment.id}`);
       const [result] = await connection.query<ResultSetHeader>(
         `INSERT INTO comments (public_id, post_id, author_id, root_id, parent_id, reply_to_user_id, text,

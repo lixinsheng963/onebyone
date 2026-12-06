@@ -15,7 +15,13 @@ interface AiChunk {
   author: string;
   anonymity: boolean;
   media: string[];
+  hooks?: string[];
   createdAt: string;
+}
+
+interface AiSearchCacheEntry {
+  chunks: AiChunk[];
+  at: number;
 }
 
 interface AiConversation {
@@ -45,7 +51,9 @@ interface AiState {
 const EMPTY_STATE: AiState = { chunks: [], conversations: [], messages: [] };
 const MAX_CHUNKS_PER_POST = 8;
 const MAX_MESSAGES_PER_CONVERSATION = 200;
-const MAX_MESSAGES_TOTAL = 50000;
+const MAX_MESSAGES_TOTAL = 5000;
+const SEARCH_CACHE_TTL = 1000 * 60 * 2;
+const MAX_SEARCH_CACHE = 200;
 
 @Injectable()
 export class AiService implements OnModuleInit, OnModuleDestroy {
@@ -54,6 +62,7 @@ export class AiService implements OnModuleInit, OnModuleDestroy {
   private state: AiState = { chunks: [], conversations: [], messages: [] };
   private persistTimer: NodeJS.Timeout | null = null;
   private readonly online = new Map<string, { online: boolean; at: number }>();
+  private readonly searchCache = new Map<string, AiSearchCacheEntry>();
   private readonly indexing = new Set<string>();
   private readonly commenting = new Set<string>();
   private readonly replying = new Set<string>();
@@ -73,6 +82,16 @@ export class AiService implements OnModuleInit, OnModuleDestroy {
       const post = this.store.getPostRecord(chunk.postId);
       return Boolean(post && post.status === 'published');
     });
+    // Older chunks were indexed before interest hooks were added to the
+    // knowledge base. Keep their vectors, but attach the current hooks and
+    // append the labels so keyword/hook retrieval can still see them.
+    for (const chunk of this.state.chunks) {
+      const labels = this.store.getInterestHookLabelsForPost(chunk.postId);
+      if (labels.length && !chunk.text.includes('[兴趣勾子]')) {
+        chunk.text += `\n[兴趣勾子] ${labels.join('、')}`;
+      }
+      chunk.hooks = labels;
+    }
     if (this.state.chunks.length !== before) this.schedulePersist();
     this.bootTimer = setTimeout(() => {
       this.backfill().catch((error) => this.logger.warn(`AI 回填失败: ${(error as Error).message}`));
@@ -111,7 +130,7 @@ export class AiService implements OnModuleInit, OnModuleDestroy {
         this.state = {
           chunks: Array.isArray(parsed.chunks) ? parsed.chunks : [],
           conversations: Array.isArray(parsed.conversations) ? parsed.conversations : [],
-          messages: Array.isArray(parsed.messages) ? parsed.messages : []
+          messages: Array.isArray(parsed.messages) ? parsed.messages.slice(-MAX_MESSAGES_TOTAL) : []
         };
       }
     } catch (error) {
@@ -154,7 +173,10 @@ export class AiService implements OnModuleInit, OnModuleDestroy {
   removePost(postId: string): void {
     const before = this.state.chunks.length;
     this.state.chunks = this.state.chunks.filter((chunk) => chunk.postId !== postId);
-    if (this.state.chunks.length !== before) this.schedulePersist();
+    if (this.state.chunks.length !== before) {
+      this.searchCache.clear();
+      this.schedulePersist();
+    }
   }
 
   async onCommentCreated(postId: string, commentId: string, text: string): Promise<void> {
@@ -174,7 +196,6 @@ export class AiService implements OnModuleInit, OnModuleDestroy {
       );
       if (!reply) return;
       this.store.createAiComment(postId, persona.id, reply.slice(0, 240), commentId);
-      this.schedulePersist();
     } catch (error) {
       this.logger.warn(`AI @ 回复失败: ${(error as Error).message}`);
     } finally {
@@ -206,6 +227,8 @@ export class AiService implements OnModuleInit, OnModuleDestroy {
         const description = await this.deepseek.describeImage(image.url).catch(() => '');
         if (description) text += `\n[图片描述] ${description}`;
       }
+      const hooks = this.store.getInterestHookLabelsForPost(post.id);
+      if (hooks.length) text += `\n[兴趣勾子] ${hooks.join('、')}`;
       if (!text.trim()) return;
       const parts = this.chunk(text);
       const vectors = await this.embeddings.embed(parts);
@@ -218,9 +241,11 @@ export class AiService implements OnModuleInit, OnModuleDestroy {
         author: post.anonymity ? '匿名用户' : this.store.getUserById(post.authorId)?.nickname || '同学',
         anonymity: Boolean(post.anonymity),
         media: post.media.map((item) => item.url),
+        hooks,
         createdAt: post.publishedAt || createdAt
       }));
       this.state.chunks.push(...chunks);
+      this.searchCache.clear();
       this.schedulePersist();
     } finally {
       this.indexing.delete(post.id);
@@ -262,30 +287,128 @@ export class AiService implements OnModuleInit, OnModuleDestroy {
     return na && nb ? dot / Math.sqrt(na * nb) : 0;
   }
 
-  private keywordScore(query: string, text: string): number {
-    const chars = new Set(query.replace(/\s/g, '').split('').filter(Boolean));
-    if (!chars.size) return 0;
-    let hits = 0;
-    for (const char of chars) if (text.includes(char)) hits += 1;
-    return hits / chars.size;
+  private normalizeSearchText(text: string): string {
+    return String(text || '').toLowerCase().replace(/[\s\p{P}\p{S}]+/gu, '');
   }
 
-  private async search(query: string, limit = 5): Promise<AiChunk[]> {
-    const vector = await this.embeddings.embedOne(query);
-    const allRanked = this.state.chunks
+  private bigrams(text: string): string[] {
+    const normalized = this.normalizeSearchText(text);
+    if (!normalized) return [];
+    if (normalized.length <= 2) return [normalized];
+    const result: string[] = [];
+    for (let i = 0; i < normalized.length - 1; i += 1) result.push(normalized.slice(i, i + 2));
+    return result;
+  }
+
+  private overlap(left: string, right: string): number {
+    const grams = this.bigrams(left);
+    if (!grams.length) return 0;
+    const target = this.normalizeSearchText(right);
+    let hits = 0;
+    for (const gram of grams) if (target.includes(gram)) hits += 1;
+    return hits / grams.length;
+  }
+
+  private keywordScore(query: string, text: string): number {
+    const grams = this.bigrams(query);
+    if (!grams.length) return 0;
+    const target = this.normalizeSearchText(text);
+    let hits = 0;
+    for (const gram of grams) if (target.includes(gram)) hits += 1;
+    return hits / grams.length;
+  }
+
+  private rankChunks(query: string, variants: string[], vectors: number[][]): Array<{ chunk: AiChunk; score: number }> {
+    const lexical = Math.max(this.keywordScore(query, query), ...variants.map((variant) => this.keywordScore(variant, query)));
+    return this.state.chunks
       .filter((chunk) => {
         const post = this.store.getPostRecord(chunk.postId);
         return Boolean(post && post.status === 'published');
       })
-      .map((chunk) => ({
-        chunk,
-        score: vector.length && chunk.embedding.length ? this.cosine(vector, chunk.embedding) : this.keywordScore(query, chunk.text)
-      }))
+      .map((chunk) => {
+        let maxCosine = 0;
+        for (let i = 0; i < variants.length; i += 1) {
+          const vector = vectors[i];
+          if (!vector?.length || !chunk.embedding.length) continue;
+          maxCosine = Math.max(maxCosine, this.cosine(vector, chunk.embedding));
+        }
+        const textScore = Math.max(
+          this.keywordScore(query, chunk.text),
+          ...variants.map((variant) => this.keywordScore(variant, chunk.text))
+        );
+        const hookBoost = (chunk.hooks || []).some((hook) =>
+          variants.some((variant) => this.overlap(variant, hook) >= 0.4 || this.normalizeSearchText(variant).includes(this.normalizeSearchText(hook)))
+        )
+          ? 0.03
+          : 0;
+        const score = maxCosine > 0 ? maxCosine + Math.max(textScore, lexical * 0.2) * 0.08 + hookBoost : textScore;
+        return { chunk, score };
+      })
       .sort((a, b) => b.score - a.score);
-    // BGE cosine scores are anisotropic: unrelated Chinese sentences can
-    // score around 0.35-0.45. A real campus match sits meaningfully higher.
-    const ranked = allRanked.filter((item) => item.score >= 0.55).slice(0, limit);
-    return ranked.map((item) => item.chunk);
+  }
+
+  private async expandQuery(query: string, hooks: string[]): Promise<string[]> {
+    const answer = await this.deepseek.chat(
+      '你是校园内容搜索的查询扩展器。请把用户问题改写成 2-4 个适合检索校园帖子的短句，补充同义词、上下位词、口语说法或相关场景，不要回答问题，不要解释；只输出 JSON 字符串数组。',
+      `用户问题：${query}\n已有兴趣勾子：${hooks.slice(0, 20).join('、') || '无'}`,
+      180
+    );
+    const match = String(answer || '').match(/\[[\s\S]*\]/);
+    if (!match) return [];
+    try {
+      const parsed = JSON.parse(match[0]) as unknown;
+      if (!Array.isArray(parsed)) return [];
+      return parsed
+        .filter((item): item is string => typeof item === 'string')
+        .map((item) => item.trim().slice(0, 60))
+        .filter((item) => item.length >= 2 && item !== query)
+        .slice(0, 4);
+    } catch {
+      return [];
+    }
+  }
+
+  private async searchUncached(query: string, limit: number): Promise<AiChunk[]> {
+    const hooks = this.store.getInterestHookLabels(80);
+    const directHooks = hooks
+      .filter((hook) => query.includes(hook) || hook.includes(query) || this.overlap(query, hook) >= 0.5)
+      .slice(0, 3);
+    let variants = Array.from(new Set([query, ...directHooks]));
+    let vectors = await this.embeddings.embed(variants);
+    let ranked = this.rankChunks(query, variants, vectors);
+
+    // If the literal query is weak, let the model generate related campus
+    // search phrases. This is the difference between keyword lookup and
+    // “describe what I mean” retrieval.
+    if (ranked[0]?.score < 0.58) {
+      const expanded = await this.expandQuery(query, hooks);
+      if (expanded.length) {
+        variants = Array.from(new Set([...variants, ...expanded]));
+        vectors = await this.embeddings.embed(variants);
+        ranked = this.rankChunks(query, variants, vectors);
+      }
+    }
+
+    let selected = ranked.filter((item) => item.score >= 0.5).slice(0, limit);
+    if (!selected.length) {
+      // Embedding can be unavailable; keep a bounded fuzzy fallback rather
+      // than turning a transient embedding outage into “no content”.
+      selected = ranked.filter((item) => item.score >= 0.32).slice(0, Math.min(limit, 3));
+    }
+    return selected.map((item) => item.chunk);
+  }
+
+  private async search(query: string, limit = 5): Promise<AiChunk[]> {
+    const key = `${this.normalizeSearchText(query).slice(0, 160)}|${limit}`;
+    const cached = this.searchCache.get(key);
+    if (cached && Date.now() - cached.at < SEARCH_CACHE_TTL) return cached.chunks;
+    const chunks = await this.searchUncached(query, limit);
+    this.searchCache.set(key, { chunks, at: Date.now() });
+    if (this.searchCache.size > MAX_SEARCH_CACHE) {
+      const oldest = this.searchCache.keys().next().value;
+      if (oldest) this.searchCache.delete(oldest);
+    }
+    return chunks;
   }
 
   private toCitation(chunk: AiChunk): AiCitation {

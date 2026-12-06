@@ -8,7 +8,7 @@ interface CacheEntry {
 @Injectable()
 export class EmbeddingService {
   private readonly cache = new Map<string, CacheEntry>();
-  private readonly maxCache = 800;
+  private readonly maxCache = Math.max(100, Math.min(2000, Number(process.env.EMBEDDING_CACHE_SIZE || 600)));
 
   get enabled(): boolean {
     return Boolean(process.env.EMBEDDING_API_KEY && process.env.EMBEDDING_MODEL);
@@ -29,7 +29,11 @@ export class EmbeddingService {
       const cached = this.cache.get(clean[i]);
       if (cached && Date.now() - cached.at < 1000 * 60 * 60 * 6) {
         output[i] = cached.vector;
+        // True LRU: refresh insertion order on every hit.
+        this.cache.delete(clean[i]);
+        this.cache.set(clean[i], cached);
       } else {
+        if (cached) this.cache.delete(clean[i]);
         missing.push(i);
       }
     }

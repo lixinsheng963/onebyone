@@ -1897,6 +1897,24 @@ export class CampusStore {
       .map((hook) => hook.label);
   }
 
+  /** Labels attached to a post or to its (visible) comments, for AI knowledge indexing. */
+  getInterestHookLabelsForPost(postId: string): string[] {
+    const post = this.posts.find((item) => item.id === postId);
+    if (!post || post.status !== 'published') return [];
+    const commentIds = new Set(
+      this.comments.filter((comment) => comment.postId === postId && comment.status === 'published').map((comment) => comment.id)
+    );
+    const hookIds = new Set(
+      this.contentInterestHooks
+        .filter((link) => {
+          if (!this.interestContentVisible(link)) return false;
+          return (link.targetType === 'post' && link.targetId === postId) || (link.targetType === 'comment' && commentIds.has(link.targetId));
+        })
+        .map((link) => link.hookId)
+    );
+    return this.interestHooks.filter((hook) => hookIds.has(hook.id)).map((hook) => hook.label);
+  }
+
   attachInterestHooks(targetType: 'post' | 'comment', targetId: string, labels: string[]): void {
     const exists = targetType === 'post'
       ? this.posts.some((post) => post.id === targetId)

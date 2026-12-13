@@ -15,6 +15,9 @@
     "pages/ai/index"
   ],
   "permission": {
+    "scope.record": {
+      "desc": "用于语音评论转文字，不会保存录音"
+    },
     "scope.userLocation": {
       "desc": "用于选择校园地点并在内容中展示地图位置"
     }

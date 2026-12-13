@@ -11,6 +11,9 @@ Page({
     anonymity: false,
     focus: false,
     sending: false,
+    recording: false,
+    recordSeconds: 0,
+    transcribing: false,
     user: null,
     error: ''
   },
@@ -18,6 +21,7 @@ Page({
   onLoad(options) {
     this.postId = options.id;
     this.setData({ focus: options.focus === '1', user: api.getUser() });
+    this.setupRecorder();
     this.load();
     if (options.focus === '1') {
       setTimeout(() => this.setData({ focus: true }), 300);
@@ -32,11 +36,107 @@ Page({
   },
 
   onHide() {
+    this.stopRecording(true);
     this.stopCommentPolling();
   },
 
   onUnload() {
+    this.stopRecording(true);
     this.stopCommentPolling();
+  },
+
+  setupRecorder() {
+    if (!wx.getRecorderManager) return;
+    const recorder = wx.getRecorderManager();
+    recorder.onStart(() => {
+      this.setData({ recording: true, recordSeconds: 0 });
+      this.clearRecordTimer();
+      this._recordTimer = setInterval(() => {
+        this.setData({ recordSeconds: this.data.recordSeconds + 1 });
+      }, 1000);
+    });
+    recorder.onStop((res) => {
+      this.clearRecordTimer();
+      this.setData({ recording: false });
+      if (this._cancelRecording || !res.tempFilePath) {
+        this._cancelRecording = false;
+        return;
+      }
+      this.transcribeVoice(res.tempFilePath);
+    });
+    recorder.onError(() => {
+      this.clearRecordTimer();
+      this.setData({ recording: false });
+      wx.showToast({ title: '录音失败，请重试', icon: 'none' });
+    });
+    this.recorder = recorder;
+  },
+
+  clearRecordTimer() {
+    if (this._recordTimer) {
+      clearInterval(this._recordTimer);
+      this._recordTimer = null;
+    }
+  },
+
+  onVoice() {
+    if (!api.getUser()) return this.goAuth();
+    if (this.data.transcribing || this.data.sending) return;
+    if (!this.recorder) {
+      wx.showToast({ title: '当前微信版本不支持录音', icon: 'none' });
+      return;
+    }
+    if (this.data.recording) {
+      this.recorder.stop();
+      return;
+    }
+    wx.authorize({
+      scope: 'scope.record',
+      success: () => {
+        try {
+          this._cancelRecording = false;
+          this.recorder.start({
+            duration: 60000,
+            sampleRate: 16000,
+            numberOfChannels: 1,
+            encodeBitRate: 48000,
+            format: 'mp4'
+          });
+        } catch (error) {
+          wx.showToast({ title: '无法开始录音', icon: 'none' });
+        }
+      },
+      fail: () => {
+        wx.showModal({
+          title: '需要麦克风权限',
+          content: '请允许使用麦克风后再发送语音评论。',
+          confirmText: '去设置',
+          success: (res) => {
+            if (res.confirm) wx.openSetting();
+          }
+        });
+      }
+    });
+  },
+
+  stopRecording(cancel) {
+    if (!this.data.recording || !this.recorder) return;
+    this._cancelRecording = Boolean(cancel);
+    this.recorder.stop();
+  },
+
+  async transcribeVoice(filePath) {
+    this.setData({ transcribing: true });
+    try {
+      const result = await api.transcribeAudio(filePath, '16k_zh');
+      const text = (result && result.text ? String(result.text) : '').trim();
+      if (!text) throw new Error('没有识别到语音');
+      this.setData({ commentText: text, focus: true, transcribing: false });
+      wx.showToast({ title: '已转成文字，可编辑', icon: 'none' });
+    } catch (error) {
+      this.setData({ transcribing: false });
+      wx.showToast({ title: error.message || '语音识别失败', icon: 'none' });
+    }
   },
 
   startCommentPolling() {
@@ -190,6 +290,7 @@ Page({
 
   async onSend() {
     if (!api.getUser()) return this.goAuth();
+    if (this.data.recording || this.data.transcribing) return;
     const text = (this.data.commentText || '').trim();
     if (!text) return wx.showToast({ title: '写点什么吧', icon: 'none' });
     this.setData({ sending: true });

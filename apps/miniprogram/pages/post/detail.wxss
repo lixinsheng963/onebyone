@@ -364,6 +364,28 @@
   background: #b64a3a;
 }
 
+.voice-btn {
+  width: 78rpx;
+  height: 64rpx;
+  padding: 0;
+  border-radius: 32rpx;
+  background: #f4f0e7;
+  color: #6a716b;
+  font-size: 22rpx;
+  line-height: 64rpx;
+}
+
+.voice-btn.recording {
+  background: #b64a3a;
+  color: #fff;
+}
+
+.voice-status {
+  padding: 10rpx 4rpx 0;
+  color: #9a756b;
+  font-size: 21rpx;
+}
+
 /* inline comment composer, share arrow and map hint */
 .comment-composer.inline {
   position: static;

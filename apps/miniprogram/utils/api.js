@@ -306,6 +306,42 @@ function uploadMedia(filePath, options) {
   });
 }
 
+function transcribeAudio(filePath, engine) {
+  if (!config.useRemote) {
+    return Promise.resolve({ text: '这是演示语音转写结果，可以继续编辑。' });
+  }
+  const currentUser = wx.getStorageSync('campus_user');
+  if (currentUser && !currentUser.school) {
+    showSchoolRequired();
+    return Promise.reject(new Error('请先选择学校'));
+  }
+  const query = engine ? `?engine=${encodeURIComponent(engine)}` : '';
+  return new Promise((resolve, reject) => {
+    wx.uploadFile({
+      url: `${config.baseUrl}/media/transcribe${query}`,
+      filePath,
+      name: 'file',
+      timeout: 60000,
+      header: { 'x-user-token': token() },
+      success(res) {
+        try {
+          const payload = JSON.parse(res.data || '{}');
+          if (res.statusCode >= 200 && res.statusCode < 300 && payload.code === 'OK') {
+            resolve(payload.data);
+          } else {
+            reject(new Error(payload.message || '语音识别失败'));
+          }
+        } catch (error) {
+          reject(new Error('语音识别返回异常'));
+        }
+      },
+      fail() {
+        reject(new Error('语音识别网络异常'));
+      }
+    });
+  });
+}
+
 function publish(data) {
   if (!config.useRemote) return Promise.resolve(mock.publish(data));
   return request('/posts', 'POST', {
@@ -418,6 +454,7 @@ module.exports = {
   recordShare,
   addComment,
   uploadMedia,
+  transcribeAudio,
   deletePost,
   pinPost,
   publish,

@@ -11,6 +11,7 @@ import { NotificationsController } from './controllers/notifications.controller'
 import { PostsController } from './controllers/posts.controller';
 import { ReportsController } from './controllers/reports.controller';
 import { AiService } from './core/ai.service';
+import { AsrService } from './core/asr.service';
 import { AuthorizationService } from './core/authorization.service';
 import { DeepSeekService } from './core/deepseek.service';
 import { EmbeddingService } from './core/embedding.service';
@@ -49,6 +50,7 @@ import { ImageSafetyService } from './core/image-safety.service';
     DeepSeekService,
     EmbeddingService,
     AiService,
+    AsrService,
     AuthorizationService,
     WechatSafetyService,
     ImageSafetyService,

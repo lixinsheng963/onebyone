@@ -1,5 +1,19 @@
 # 更新记录 / Changelog
 
+## v0.3.0-rc.22 — 2026-12-14
+
+### 新增
+- 评论/回复语音输入：录音后上传腾讯云 ASR，转写文本回填评论框，用户可编辑后按原流程发送；不保存音频文件。
+- 后端支持 `16k_zh` 与 `8k_zh` 两个语音识别引擎；小程序录音使用 16k 单声道，默认 `16k_zh`。
+
+### 完善
+- AI 持久化从单 JSON `ai_state` 拆为 `ai_knowledge_chunks`、`ai_conversations`、`ai_messages` 三张 MySQL 表，老状态自动迁移；修复已有知识块时跳过会话/消息迁移的问题。
+- 语音转写只接受登录、已入学、已选学校用户；音频 10MB/格式白名单；错误明确返回 400/503，不影响文本评论。
+
+### 验证
+- API/admin build、`pnpm check:mini` 13 页面/17 WXML/22 JS 通过；文本评论/举报/审核回归通过。
+- 16k/8k 转写接口已联通腾讯云 TC3；当前测试密钥未开通 ASR 权限，需 `QcloudASRFullAccess` 或 `asr:SentenceRecognition`。
+
 ## v0.3.0-rc.21 — 2026-12-06
 
 ### 完善

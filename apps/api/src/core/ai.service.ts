@@ -1,11 +1,11 @@
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
-import { createPool, type Pool } from 'mysql2/promise';
 import { randomUUID } from 'node:crypto';
 import type { AiCitation, AiConversationDetail, AiConversationView, AiMessageView, Post, User } from '../types';
 import { AI_PERSONAS } from './store';
 import { StoreService } from './store.service';
 import { DeepSeekService } from './deepseek.service';
 import { EmbeddingService } from './embedding.service';
+import { AiRepository, type AiConversationRow, type AiMessageRow } from './ai.repository';
 
 interface AiChunk {
   id: string;
@@ -48,7 +48,6 @@ interface AiState {
   messages: AiMessage[];
 }
 
-const EMPTY_STATE: AiState = { chunks: [], conversations: [], messages: [] };
 const MAX_CHUNKS_PER_POST = 8;
 const MAX_MESSAGES_PER_CONVERSATION = 200;
 const MAX_MESSAGES_TOTAL = 5000;
@@ -58,9 +57,8 @@ const MAX_SEARCH_CACHE = 200;
 @Injectable()
 export class AiService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(AiService.name);
-  private pool: Pool | null = null;
+  private repository: AiRepository | null = null;
   private state: AiState = { chunks: [], conversations: [], messages: [] };
-  private persistTimer: NodeJS.Timeout | null = null;
   private readonly online = new Map<string, { online: boolean; at: number }>();
   private readonly searchCache = new Map<string, AiSearchCacheEntry>();
   private readonly indexing = new Set<string>();
@@ -91,8 +89,13 @@ export class AiService implements OnModuleInit, OnModuleDestroy {
         chunk.text += `\n[兴趣勾子] ${labels.join('、')}`;
       }
       chunk.hooks = labels;
+      if (this.repository) {
+        void this.repository.updateChunkMeta(chunk.id, chunk.text, labels).catch(() => undefined);
+      }
     }
-    if (this.state.chunks.length !== before) this.schedulePersist();
+    if (this.state.chunks.length !== before) {
+      this.searchCache.clear();
+    }
     this.bootTimer = setTimeout(() => {
       this.backfill().catch((error) => this.logger.warn(`AI 回填失败: ${(error as Error).message}`));
     }, 2500);
@@ -101,59 +104,29 @@ export class AiService implements OnModuleInit, OnModuleDestroy {
 
   async onModuleDestroy(): Promise<void> {
     if (this.bootTimer) clearTimeout(this.bootTimer);
-    if (this.persistTimer) clearTimeout(this.persistTimer);
-    await this.flush();
+    await this.repository?.trim().catch(() => undefined);
   }
 
   private async initPersistence(): Promise<void> {
     const mode = process.env.DATA_MODE || 'file';
     if (mode === 'memory') return;
     try {
-      this.pool = createPool({
-        host: process.env.MYSQL_HOST || '127.0.0.1',
-        port: Number(process.env.MYSQL_PORT || 3306),
-        user: process.env.MYSQL_USER || 'campus',
-        password: process.env.MYSQL_PASSWORD || '',
-        database: process.env.MYSQL_DATABASE || 'campus',
-        waitForConnections: true,
-        connectionLimit: 2,
-        timezone: 'Z',
-        charset: 'utf8mb4'
-      });
-      await this.pool.query(
-        'CREATE TABLE IF NOT EXISTS ai_state (id VARCHAR(32) PRIMARY KEY, payload LONGTEXT NOT NULL, updated_at DATETIME NOT NULL) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4'
-      );
-      const [rows] = await this.pool.query('SELECT payload FROM ai_state WHERE id = ? LIMIT 1', ['main']);
-      const payload = (rows as Array<{ payload?: string }>)[0]?.payload;
-      if (payload) {
-        const parsed = JSON.parse(payload) as Partial<AiState>;
-        this.state = {
-          chunks: Array.isArray(parsed.chunks) ? parsed.chunks : [],
-          conversations: Array.isArray(parsed.conversations) ? parsed.conversations : [],
-          messages: Array.isArray(parsed.messages) ? parsed.messages.slice(-MAX_MESSAGES_TOTAL) : []
-        };
-      }
+      this.repository = new AiRepository();
+      await this.repository.init();
+      const [chunks, conversations, messages] = await Promise.all([
+        this.repository.loadChunks(),
+        this.repository.loadConversations(),
+        this.repository.loadMessages()
+      ]);
+      this.state = {
+        chunks: chunks as AiChunk[],
+        conversations: conversations as AiConversation[],
+        messages: messages.slice(-MAX_MESSAGES_TOTAL) as AiMessage[]
+      };
     } catch (error) {
-      this.pool = null;
+      this.repository = null;
       this.logger.warn(`AI 持久化不可用，使用内存模式: ${(error as Error).message}`);
     }
-  }
-
-  private schedulePersist(): void {
-    if (!this.pool || this.persistTimer) return;
-    this.persistTimer = setTimeout(() => {
-      this.persistTimer = null;
-      this.flush().catch((error) => this.logger.warn(`AI 保存失败: ${(error as Error).message}`));
-    }, 250);
-    if (this.persistTimer.unref) this.persistTimer.unref();
-  }
-
-  private async flush(): Promise<void> {
-    if (!this.pool) return;
-    await this.pool.query(
-      'INSERT INTO ai_state (id, payload, updated_at) VALUES (?, ?, NOW()) ON DUPLICATE KEY UPDATE payload = VALUES(payload), updated_at = NOW()',
-      ['main', JSON.stringify(this.state)]
-    );
   }
 
   /** 内容通过审核/自动发布后调用；不阻塞发布主流程。 */
@@ -175,7 +148,7 @@ export class AiService implements OnModuleInit, OnModuleDestroy {
     this.state.chunks = this.state.chunks.filter((chunk) => chunk.postId !== postId);
     if (this.state.chunks.length !== before) {
       this.searchCache.clear();
-      this.schedulePersist();
+      void this.repository?.deletePostChunks(postId).catch(() => undefined);
     }
   }
 
@@ -246,7 +219,12 @@ export class AiService implements OnModuleInit, OnModuleDestroy {
       }));
       this.state.chunks.push(...chunks);
       this.searchCache.clear();
-      this.schedulePersist();
+      if (this.repository) {
+        await this.repository.savePostChunks(
+          post.id,
+          chunks.map((chunk) => ({ ...chunk, hooks: chunk.hooks || [] })) as any
+        );
+      }
     } finally {
       this.indexing.delete(post.id);
     }
@@ -477,7 +455,7 @@ export class AiService implements OnModuleInit, OnModuleDestroy {
     conversation.userName = user.nickname;
     conversation.avatar = user.avatar || '';
     conversation.lastMessageAt = new Date().toISOString();
-    this.schedulePersist();
+    if (this.repository) void this.repository.upsertConversation(conversation as AiConversationRow).catch(() => undefined);
     return conversation;
   }
 
@@ -503,7 +481,12 @@ export class AiService implements OnModuleInit, OnModuleDestroy {
     if (this.state.messages.length > MAX_MESSAGES_TOTAL) {
       this.state.messages = this.state.messages.slice(-MAX_MESSAGES_TOTAL);
     }
-    this.schedulePersist();
+    const message = this.state.messages[this.state.messages.length - 1];
+    if (this.repository && message) {
+      void this.repository.insertMessage(message as AiMessageRow).catch(() => undefined);
+      void this.repository.upsertConversation(conversation as unknown as AiConversationRow).catch(() => undefined);
+      void this.repository.trim().catch(() => undefined);
+    }
   }
 
   history(user: User): AiMessageView[] {

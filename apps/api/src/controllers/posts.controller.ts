@@ -5,6 +5,7 @@ import { AiService } from '../core/ai.service';
 import { DeepSeekService } from '../core/deepseek.service';
 import { mergeModeration } from '../core/moderation';
 import { StorageService } from '../core/storage.service';
+import type { CreatePostInput } from '../core/store';
 import { StoreService } from '../core/store.service';
 import { WechatSafetyService } from '../core/wechat-safety.service';
 
@@ -59,7 +60,7 @@ export class PostsController {
     if (longitude !== undefined && (!Number.isFinite(longitude) || longitude < -180 || longitude > 180)) {
       throw new BadRequestException('经度格式不正确');
     }
-    const input = {
+    const input: CreatePostInput = {
       text,
       mediaIds,
       topic,
@@ -74,18 +75,20 @@ export class PostsController {
     if (selectedVideos.length > 3) {
       throw new BadRequestException('视频最多添加 3 个');
     }
-    const onlyVideo = selectedMedia.length > 0 && selectedMedia.every((item) => item.kind === 'video');
+    const hasVideo = selectedVideos.length > 0;
     const images = selectedMedia.filter((item) => item.kind !== 'video').map((item) => item.url);
-    // 视频不做 AI 审核，全部进入人工审核队列。
-    const [ai, wechat, hooks] = onlyVideo
+    // 视频不做 AI 审核，全部进入人工审核队列；图片和文字交给 AI 安全审核。
+    const [ai, wechat, hooks] = hasVideo
       ? [null, null, [] as string[]]
       : await Promise.all([
-          this.deepseek.classify(text),
+          this.deepseek.classify(text, images),
           this.wechat.scanText(text, user.openid),
           this.deepseek
             .extractInterestHooks(text, images, this.store.getInterestHookLabels())
             .catch(() => [] as string[])
         ]);
+    input.aiImageReviewed = !hasVideo && images.length > 0 && ai !== null;
+    input.hasVideo = hasVideo;
     const extra = ai && wechat ? mergeModeration(wechat, ai) : ai || wechat;
     let created: ReturnType<StoreService['createPost']>;
     try {

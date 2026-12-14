@@ -82,6 +82,10 @@ export interface CreatePostInput {
   anonymity?: boolean;
   commentsEnabled?: boolean;
   mediaIds?: string[];
+  /** 图片已由 AI 完成安全审核；仅在没有视频时由发布控制器设置。 */
+  aiImageReviewed?: boolean;
+  /** 含视频时强制人工审核，视频不做 AI 审核。 */
+  hasVideo?: boolean;
 }
 
 export interface StoreSnapshot {
@@ -710,9 +714,11 @@ export class CampusStore {
       .map((mediaId) => this.media.find((item) => item.id === mediaId && item.ownerId === user.id))
       .filter((item): item is Media => Boolean(item));
     const hasMedia = selectedMedia.length > 0;
-    const risk: Risk = hasMedia && moderation.risk === 'P3' ? 'P2' : moderation.risk;
-    // 图片审核尚未接入前，含图片内容一律先人工复核，绝不自动发布。
-    const autoPublish = process.env.AUTO_PUBLISH_SAFE === 'true' && risk === 'P3' && !hasMedia && !moderation.needsHuman;
+    const hasVideo = Boolean(input.hasVideo);
+    const needsManualMedia = hasVideo || (hasMedia && !input.aiImageReviewed);
+    const risk: Risk = needsManualMedia && moderation.risk === 'P3' ? 'P2' : moderation.risk;
+    const autoPublish =
+      process.env.AUTO_PUBLISH_SAFE === 'true' && risk === 'P3' && !moderation.needsHuman && !needsManualMedia;
     const post: Post = {
       id: id('p'),
       authorId: user.id,
@@ -746,9 +752,17 @@ export class CampusStore {
       targetType: 'post',
       targetId: post.id,
       risk,
-      labels: hasMedia ? Array.from(new Set([...moderation.labels, 'image_review'])) : moderation.labels,
+      labels: hasVideo
+        ? Array.from(new Set([...moderation.labels, 'video_review']))
+        : hasMedia && !input.aiImageReviewed
+          ? Array.from(new Set([...moderation.labels, 'image_review']))
+          : moderation.labels,
       evidence: moderation.evidence,
-      reason: hasMedia && risk === 'P2' ? '含图片内容，等待人工复核' : moderation.reason,
+      reason: needsManualMedia && risk === 'P2'
+        ? hasVideo
+          ? '含视频内容，等待人工审核'
+          : '图片未经 AI 审核，等待人工审核'
+        : moderation.reason,
       status: autoPublish ? 'approved' : 'pending',
       createdAt: nowIso(),
       decidedBy: autoPublish ? 'AI 初筛' : undefined,

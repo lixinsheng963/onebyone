@@ -10,6 +10,7 @@ Page({
     replyTarget: null,
     anonymity: false,
     focus: false,
+    composerMode: 'text',
     sending: false,
     recording: false,
     recordSeconds: 0,
@@ -20,7 +21,7 @@ Page({
 
   onLoad(options) {
     this.postId = options.id;
-    this.setData({ focus: options.focus === '1', user: api.getUser() });
+    this.setData({ focus: options.focus === '1', user: api.getUser(), composerMode: 'text' });
     this.setupRecorder();
     this.load();
     if (options.focus === '1') {
@@ -49,6 +50,12 @@ Page({
     if (!wx.getRecorderManager) return;
     const recorder = wx.getRecorderManager();
     recorder.onStart(() => {
+      this._recordStarting = false;
+      if (!this._holdActive || this._cancelRecording) {
+        this._cancelRecording = true;
+        try { this.recorder.stop(); } catch (error) {}
+        return;
+      }
       this.setData({ recording: true, recordSeconds: 0 });
       this.clearRecordTimer();
       this._recordTimer = setInterval(() => {
@@ -57,6 +64,7 @@ Page({
     });
     recorder.onStop((res) => {
       this.clearRecordTimer();
+      this._recordStarting = false;
       this.setData({ recording: false });
       if (this._cancelRecording || !res.tempFilePath) {
         this._cancelRecording = false;
@@ -66,6 +74,8 @@ Page({
     });
     recorder.onError(() => {
       this.clearRecordTimer();
+      this._recordStarting = false;
+      this._holdActive = false;
       this.setData({ recording: false });
       wx.showToast({ title: '录音失败，请重试', icon: 'none' });
     });
@@ -79,22 +89,46 @@ Page({
     }
   },
 
-  onVoice() {
+  noop() {},
+
+  onToggleVoiceMode() {
+    if (this.data.transcribing) {
+      wx.showToast({ title: '正在识别语音，请稍候', icon: 'none' });
+      return;
+    }
     if (!api.getUser()) return this.goAuth();
+    if (this.data.composerMode === 'voice') {
+      this.stopRecording(true);
+      this.setData({ composerMode: 'text', focus: true });
+      setTimeout(() => {
+        wx.pageScrollTo({ selector: '#inline-composer', duration: 180 });
+      }, 80);
+      return;
+    }
+    this.stopRecording(true);
+    this.setData({ composerMode: 'voice', focus: false });
+    if (wx.hideKeyboard) wx.hideKeyboard();
+  },
+
+  onHoldStart() {
     if (this.data.transcribing || this.data.sending) return;
+    if (!api.getUser()) return this.goAuth();
     if (!this.recorder) {
       wx.showToast({ title: '当前微信版本不支持录音', icon: 'none' });
       return;
     }
-    if (this.data.recording) {
-      this.recorder.stop();
-      return;
-    }
+    if (this.data.recording || this._recordStarting) return;
+    this._holdActive = true;
+    this._cancelRecording = false;
+    this._recordStarting = true;
     wx.authorize({
       scope: 'scope.record',
       success: () => {
+        if (!this._holdActive) {
+          this._recordStarting = false;
+          return;
+        }
         try {
-          this._cancelRecording = false;
           this.recorder.start({
             duration: 60000,
             sampleRate: 16000,
@@ -103,10 +137,14 @@ Page({
             format: 'mp4'
           });
         } catch (error) {
+          this._recordStarting = false;
+          this._holdActive = false;
           wx.showToast({ title: '无法开始录音', icon: 'none' });
         }
       },
       fail: () => {
+        this._recordStarting = false;
+        this._holdActive = false;
         wx.showModal({
           title: '需要麦克风权限',
           content: '请允许使用麦克风后再发送语音评论。',
@@ -119,10 +157,32 @@ Page({
     });
   },
 
+  onHoldEnd() {
+    if (!this._holdActive && !this.data.recording && !this._recordStarting) return;
+    this._holdActive = false;
+    if (this.data.recording) {
+      this._cancelRecording = false;
+      try { this.recorder.stop(); } catch (error) {}
+      return;
+    }
+    if (this._recordStarting) this._cancelRecording = true;
+  },
+
+  onHoldCancel() {
+    this._holdActive = false;
+    this._cancelRecording = true;
+    if (this.data.recording) {
+      try { this.recorder.stop(); } catch (error) {}
+    }
+  },
+
   stopRecording(cancel) {
-    if (!this.data.recording || !this.recorder) return;
+    this._holdActive = false;
+    if (!this.recorder) return;
     this._cancelRecording = Boolean(cancel);
-    this.recorder.stop();
+    if (this.data.recording) {
+      try { this.recorder.stop(); } catch (error) {}
+    }
   },
 
   async transcribeVoice(filePath) {
@@ -131,8 +191,11 @@ Page({
       const result = await api.transcribeAudio(filePath, '16k_zh');
       const text = (result && result.text ? String(result.text) : '').trim();
       if (!text) throw new Error('没有识别到语音');
-      this.setData({ commentText: text, focus: true, transcribing: false });
+      this.setData({ commentText: text, focus: true, composerMode: 'text', transcribing: false });
       wx.showToast({ title: '已转成文字，可编辑', icon: 'none' });
+      setTimeout(() => {
+        wx.pageScrollTo({ selector: '#inline-composer', duration: 180 });
+      }, 80);
     } catch (error) {
       this.setData({ transcribing: false });
       wx.showToast({ title: error.message || '语音识别失败', icon: 'none' });
@@ -157,15 +220,19 @@ Page({
     return (comments || []).map((item) => `${item.id}:${(item.replies || []).length}`).join('|');
   },
 
-  async refreshComments() {
-    if (this._refreshing || this.data.loading) return;
+  async refreshComments(force = false) {
+    if (this.data.loading) return;
+    if (this._refreshing) {
+      this._refreshAgain = true;
+      return;
+    }
     this._refreshing = true;
     try {
       const data = await api.getPost(this.postId);
       if (!data || !data.post) return;
       const comments = (data.comments || []).map((item) => this.decorateComment(item));
       const signature = this.commentSignature(comments);
-      if (signature === this._commentSig) return;
+      if (!force && signature === this._commentSig) return;
       this._commentSig = signature;
       this.setData({
         comments,
@@ -175,6 +242,10 @@ Page({
       // Silent: a transient polling failure must not disturb the reader.
     } finally {
       this._refreshing = false;
+      if (this._refreshAgain) {
+        this._refreshAgain = false;
+        this.refreshComments(true);
+      }
     }
   },
 
@@ -244,7 +315,8 @@ Page({
 
   onFocus() {
     if (!api.getUser()) return this.goAuth();
-    this.setData({ focus: true });
+    this.stopRecording(true);
+    this.setData({ composerMode: 'text', focus: true });
     setTimeout(() => {
       wx.pageScrollTo({ selector: '#inline-composer', duration: 220 });
     }, 80);
@@ -274,14 +346,19 @@ Page({
   onReply(e) {
     if (!api.getUser()) return this.goAuth();
     const comment = e.detail.comment;
+    this.stopRecording(true);
     this.setData({
       replyTarget: {
         id: comment.id,
         rootId: e.detail.rootId,
         nickname: comment.author.isAnonymous ? comment.author.alias : comment.author.nickname
       },
+      composerMode: 'text',
       focus: true
     });
+    setTimeout(() => {
+      wx.pageScrollTo({ selector: '#inline-composer', duration: 220 });
+    }, 80);
   },
 
   onCancelReply() {
@@ -290,7 +367,8 @@ Page({
 
   async onSend() {
     if (!api.getUser()) return this.goAuth();
-    if (this.data.recording || this.data.transcribing) return;
+    if (this.data.sending || this.data.recording || this.data.transcribing) return;
+    if (this.data.composerMode === 'voice') return;
     const text = (this.data.commentText || '').trim();
     if (!text) return wx.showToast({ title: '写点什么吧', icon: 'none' });
     this.setData({ sending: true });
@@ -300,11 +378,11 @@ Page({
       wx.showToast({ title: '已发布', icon: 'none' });
       // Refresh only the comment list. Calling load() would swap the whole
       // page to a skeleton and force the reader back to the top.
-      await this.refreshComments();
+      await this.refreshComments(true);
       this.startCommentPolling();
     } catch (error) {
       this.setData({ sending: false });
-      wx.showToast({ title: '发送失败', icon: 'none' });
+      wx.showToast({ title: (error && error.message) || '发送失败', icon: 'none' });
     }
   },
 

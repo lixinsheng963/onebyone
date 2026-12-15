@@ -94,16 +94,7 @@
             adjust-position
             cursor-spacing="18"
           />
-          <button
-            class="voice-btn {{recording ? 'recording' : ''}}"
-            bindtap="onVoice"
-            disabled="{{transcribing || sending}}"
-          >{{recording ? '停止' : '语音'}}</button>
           <button class="send-btn {{commentText ? 'ready' : ''}}" bindtap="onSend" loading="{{sending}}">发送</button>
-        </view>
-        <view wx:if="{{recording || transcribing}}" class="voice-status">
-          <text wx:if="{{recording}}">正在录音 {{recordSeconds}}s，点击“停止”完成</text>
-          <text wx:else>正在识别语音...</text>
         </view>
       </view>
     </view>
@@ -111,7 +102,22 @@
     <view class="bottom-space"></view>
 
     <view class="action-bar">
-      <view class="comment-input-preview" bindtap="onFocus">
+      <view class="composer-mode-btn" bindtap="onToggleVoiceMode" aria-label="{{composerMode === 'voice' ? '切换文字输入' : '切换语音输入'}}">
+        <image class="mode-icon" src="{{composerMode === 'voice' ? '/assets/icons/keyboard.png' : '/assets/icons/mic.png'}}" />
+      </view>
+      <view
+        wx:if="{{composerMode === 'voice'}}"
+        class="voice-hold {{recording ? 'recording' : ''}} {{transcribing ? 'transcribing' : ''}}"
+        bindtouchstart="onHoldStart"
+        bindtouchend="onHoldEnd"
+        bindtouchcancel="onHoldCancel"
+        catchtouchmove="noop"
+      >
+        <text wx:if="{{transcribing}}">正在识别...</text>
+        <text wx:elif="{{recording}}">松开 结束 · {{recordSeconds}}s</text>
+        <text wx:else>按住说话</text>
+      </view>
+      <view wx:else class="comment-input-preview" bindtap="onFocus">
         <text wx:if="{{replyTarget}}">回复 @{{replyTarget.nickname}}</text>
         <text wx:else>写评论...</text>
       </view>

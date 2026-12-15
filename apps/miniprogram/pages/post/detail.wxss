@@ -229,8 +229,24 @@
   box-shadow: 0 -10rpx 28rpx rgba(35, 42, 37, 0.04);
 }
 
+.composer-mode-btn {
+  flex: 0 0 68rpx;
+  width: 68rpx;
+  height: 68rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-right: 6rpx;
+}
+
+.mode-icon {
+  width: 40rpx;
+  height: 40rpx;
+}
+
 .comment-input-preview {
   flex: 1;
+  min-width: 0;
   height: 68rpx;
   line-height: 68rpx;
   border-radius: 34rpx;
@@ -241,6 +257,35 @@
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
+}
+
+.voice-hold {
+  flex: 1;
+  min-width: 0;
+  height: 68rpx;
+  box-sizing: border-box;
+  border-radius: 34rpx;
+  padding: 0 16rpx;
+  background: #f4f0e7;
+  color: #5f6861;
+  font-size: 24rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  -webkit-user-select: none;
+  user-select: none;
+  transition: background 0.16s ease, color 0.16s ease, transform 0.12s ease;
+}
+
+.voice-hold.recording {
+  background: #b64a3a;
+  color: #fff;
+  transform: scale(0.985);
+}
+
+.voice-hold.transcribing {
+  background: #f7ece8;
+  color: #9c3d32;
 }
 
 .action-icon-wrap {
@@ -324,6 +369,7 @@
   display: flex;
   flex-direction: column;
   align-items: center;
+  flex: 0 0 66rpx;
   width: 66rpx;
   gap: 2rpx;
 }
@@ -338,9 +384,12 @@
 }
 
 .composer-input {
-  flex: 1;
+  flex: 1 1 0;
+  width: 0;
+  min-width: 0;
   min-height: 68rpx;
   max-height: 180rpx;
+  box-sizing: border-box;
   border-radius: 18rpx;
   background: #f4f0e7;
   padding: 14rpx 18rpx;
@@ -349,8 +398,12 @@
 }
 
 .send-btn {
+  flex: 0 0 90rpx;
   width: 90rpx;
   height: 64rpx;
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
   border-radius: 32rpx;
   background: #d9c7c0;
   color: #fff;
@@ -358,7 +411,10 @@
   display: flex;
   align-items: center;
   justify-content: center;
+  line-height: 64rpx;
 }
+
+.send-btn::after { border: 0; }
 
 .send-btn.ready {
   background: #b64a3a;
@@ -418,4 +474,5 @@
 @media (max-width: 360px) {
   .comment-input-preview { font-size: 21rpx; }
   .action-icon-wrap { width: 70rpx; }
+  .composer-mode-btn { flex-basis: 60rpx; width: 60rpx; margin-right: 2rpx; }
 }

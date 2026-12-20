@@ -1,6 +1,6 @@
 {
   "name": "@campus/api",
-  "version": "0.3.0-rc.24",
+  "version": "0.3.0-rc.25",
   "private": true,
   "scripts": {
     "dev": "tsc-watch -p tsconfig.json --onSuccess \"node dist/main.js\"",
@@ -14,6 +14,7 @@
     "@fastify/multipart": "^10.1.8",
     "@fastify/rate-limit": "^11.2.2",
     "@fastify/static": "^10.1.10",
+    "@ffmpeg-installer/ffmpeg": "1.1.0",
     "@nestjs/common": "^11.1.6",
     "@nestjs/core": "^11.1.6",
     "@nestjs/platform-fastify": "^11.1.6",

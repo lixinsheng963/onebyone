@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { spawn } from 'node:child_process';
 import { createHash, createHmac, randomUUID } from 'node:crypto';
 
 type AsrEngine = '16k_zh' | '8k_zh';
@@ -23,7 +24,17 @@ export class AsrService {
     if (!buffer.length) throw new Error('INVALID_AUDIO');
     if (buffer.length > MAX_AUDIO_BYTES) throw new Error('AUDIO_TOO_LARGE');
 
-    const format = this.voiceFormat(mime, filename);
+    let audio = buffer;
+    let audioMime = mime;
+    let audioFilename = filename;
+    if (isWebm(buffer)) {
+      audio = await this.transcodeWebmToWav(buffer);
+      audioMime = 'audio/wav';
+      audioFilename = 'voice.wav';
+    }
+    if (audio.length > MAX_AUDIO_BYTES) throw new Error('AUDIO_TOO_LARGE');
+
+    const format = this.voiceFormat(audioMime, audioFilename);
     if (!format) throw new Error('UNSUPPORTED_AUDIO_TYPE');
     const engine: AsrEngine = ENGINES.has(requestedEngine as AsrEngine)
       ? (requestedEngine as AsrEngine)
@@ -33,8 +44,8 @@ export class AsrService {
       EngSerViceType: engine,
       SourceType: 1,
       VoiceFormat: format,
-      Data: buffer.toString('base64'),
-      DataLen: buffer.length,
+      Data: audio.toString('base64'),
+      DataLen: audio.length,
       ProjectId: 0,
       SubServiceType: 2,
       UsrAudioKey: randomUUID(),
@@ -118,6 +129,73 @@ export class AsrService {
     if (value.includes('mp4') || value.includes('m4a') || value.includes('octet-stream')) return 'm4a';
     return null;
   }
+
+  private async transcodeWebmToWav(buffer: Buffer): Promise<Buffer> {
+    let binary = '';
+    try {
+      binary = String(require('@ffmpeg-installer/ffmpeg').path || '');
+    } catch {
+      throw new Error('ASR_TRANSCODE_UNAVAILABLE');
+    }
+    if (!binary) throw new Error('ASR_TRANSCODE_UNAVAILABLE');
+
+    const output = await new Promise<Buffer>((resolve, reject) => {
+      const child = spawn(
+        binary,
+        ['-hide_banner', '-loglevel', 'error', '-i', 'pipe:0', '-t', '60', '-ar', '16000', '-ac', '1', '-f', 'wav', 'pipe:1'],
+        { stdio: ['pipe', 'pipe', 'pipe'] }
+      );
+      const chunks: Buffer[] = [];
+      let total = 0;
+      let stderr = '';
+      let settled = false;
+      const finish = (error: Error | null, value?: Buffer) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        if (error) reject(error);
+        else resolve(value as Buffer);
+      };
+      const timer = setTimeout(() => {
+        child.kill('SIGKILL');
+        finish(new Error('ASR_TRANSCODE_FAILED'));
+      }, 15000);
+      child.stdout.on('data', (chunk: Buffer) => {
+        total += chunk.length;
+        if (total > MAX_AUDIO_BYTES * 2) {
+          child.kill('SIGKILL');
+          finish(new Error('AUDIO_TOO_LARGE'));
+          return;
+        }
+        chunks.push(chunk);
+      });
+      child.stderr.on('data', (chunk: Buffer) => {
+        if (stderr.length < 2000) stderr += chunk.toString();
+      });
+      child.on('error', () => finish(new Error('ASR_TRANSCODE_UNAVAILABLE')));
+      child.on('close', (code) => {
+        if (code === 0 && total > 44) {
+          finish(null, Buffer.concat(chunks));
+        } else {
+          if (process.env.ASR_DEBUG === 'true') console.error('[asr] transcode', code, stderr.slice(0, 500));
+          finish(new Error('ASR_TRANSCODE_FAILED'));
+        }
+      });
+      child.stdin.on('error', () => undefined);
+      child.stdin.end(buffer);
+    });
+    return output;
+  }
+}
+
+function isWebm(buffer: Buffer): boolean {
+  return (
+    buffer.length >= 4 &&
+    buffer[0] === 0x1a &&
+    buffer[1] === 0x45 &&
+    buffer[2] === 0xdf &&
+    buffer[3] === 0xa3
+  );
 }
 
 function sha256(value: string): string {

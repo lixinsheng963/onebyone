@@ -134,7 +134,7 @@ Page({
             sampleRate: 16000,
             numberOfChannels: 1,
             encodeBitRate: 48000,
-            format: 'mp4'
+            format: 'mp3'
           });
         } catch (error) {
           this._recordStarting = false;

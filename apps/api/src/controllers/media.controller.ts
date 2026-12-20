@@ -35,6 +35,12 @@ export class MediaController {
       if (message === 'INVALID_AUDIO') throw new BadRequestException('语音文件为空或损坏');
       if (message === 'ASR_NO_SPEECH') throw new BadRequestException('没有识别到语音，请再说一次');
       if (message === 'ASR_NOT_CONFIGURED') throw new HttpException('语音识别服务未配置', HttpStatus.SERVICE_UNAVAILABLE);
+      if (message === 'ASR_TRANSCODE_UNAVAILABLE') {
+        throw new HttpException('当前设备录音格式需要转码，服务暂不可用', HttpStatus.SERVICE_UNAVAILABLE);
+      }
+      if (message === 'ASR_TRANSCODE_FAILED') {
+        throw new HttpException('语音转码失败，请再试一次', HttpStatus.BAD_REQUEST);
+      }
       if (message === 'ASR_UNAUTHORIZED') {
         throw new HttpException('语音识别密钥未授权，请为腾讯云密钥开通 ASR 权限', HttpStatus.SERVICE_UNAVAILABLE);
       }

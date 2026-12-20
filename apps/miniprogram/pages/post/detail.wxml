@@ -67,6 +67,7 @@
         <comment-item
           wx:for="{{comments}}"
           wx:key="id"
+          id="comment-{{item.id}}"
           comment="{{item}}"
           bind:reply="onReply"
           bind:report="onReportComment"
@@ -113,7 +114,7 @@
         bindtouchcancel="onHoldCancel"
         catchtouchmove="noop"
       >
-        <text wx:if="{{transcribing}}">正在识别...</text>
+        <text wx:if="{{transcribing}}">正在发送语音...</text>
         <text wx:elif="{{recording}}">松开 结束 · {{recordSeconds}}s</text>
         <text wx:else>按住说话</text>
       </view>

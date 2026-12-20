@@ -74,7 +74,7 @@ export interface Media {
   url: string;
   width: number;
   height: number;
-  kind?: 'image' | 'video';
+  kind?: 'image' | 'video' | 'audio';
   mime?: string;
   size?: number;
   duration?: number;
@@ -164,6 +164,8 @@ export interface Comment {
   parentId?: string;
   replyToUserId?: string;
   text: string;
+  audioUrl?: string;
+  audioDurationMs?: number;
   anonymity: boolean;
   anonymousAlias?: string;
   status: 'pending' | 'published' | 'hidden';

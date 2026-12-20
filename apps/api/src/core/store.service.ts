@@ -872,6 +872,7 @@ export class StoreService extends CampusStore implements OnModuleDestroy {
 
     const [commentRows] = await this.pool.query<any[]>(
       `SELECT id, public_id, post_id, author_id, root_id, parent_id, reply_to_user_id, text,
+              audio_url, audio_duration_ms,
               anonymity, anonymous_alias, status, risk_level, like_count, created_at
        FROM comments ORDER BY id`
     );
@@ -889,6 +890,8 @@ export class StoreService extends CampusStore implements OnModuleDestroy {
       parentId: commentPublicById.get(Number(row.parent_id)),
       replyToUserId: row.reply_to_user_id ? this.publicIdForUser(Number(row.reply_to_user_id)) : undefined,
       text: asString(row.text),
+      audioUrl: row.audio_url || undefined,
+      audioDurationMs: row.audio_duration_ms ? asNumber(row.audio_duration_ms) : undefined,
       anonymity: Boolean(row.anonymity),
       anonymousAlias: row.anonymous_alias || undefined,
       status: ['pending', 'published', 'hidden'].includes(row.status) ? row.status : 'pending',
@@ -1515,11 +1518,13 @@ export class StoreService extends CampusStore implements OnModuleDestroy {
       if (!postId || !authorId) throw new Error(`MYSQL_COMMENT_RELATION_MISSING:${comment.id}`);
       const [result] = await connection.query<ResultSetHeader>(
         `INSERT INTO comments (public_id, post_id, author_id, root_id, parent_id, reply_to_user_id, text,
+           audio_url, audio_duration_ms,
            anonymity, anonymous_alias, status, risk_level, like_count, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON DUPLICATE KEY UPDATE id = LAST_INSERT_ID(id), post_id = VALUES(post_id), author_id = VALUES(author_id),
            root_id = VALUES(root_id), parent_id = VALUES(parent_id), reply_to_user_id = VALUES(reply_to_user_id),
-           text = VALUES(text), anonymity = VALUES(anonymity), anonymous_alias = VALUES(anonymous_alias),
+           text = VALUES(text), audio_url = VALUES(audio_url), audio_duration_ms = VALUES(audio_duration_ms),
+           anonymity = VALUES(anonymity), anonymous_alias = VALUES(anonymous_alias),
            status = VALUES(status), risk_level = VALUES(risk_level), like_count = VALUES(like_count)`,
         [
           comment.id,
@@ -1529,6 +1534,8 @@ export class StoreService extends CampusStore implements OnModuleDestroy {
           comment.parentId ? this.commentIds.get(comment.parentId) ?? null : null,
           comment.replyToUserId ? this.userIds.get(comment.replyToUserId) ?? null : null,
           comment.text,
+          comment.audioUrl || null,
+          comment.audioDurationMs || null,
           comment.anonymity ? 1 : 0,
           comment.anonymousAlias || null,
           comment.status,

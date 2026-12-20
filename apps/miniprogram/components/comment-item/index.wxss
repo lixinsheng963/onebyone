@@ -137,3 +137,61 @@
 .more-menu { position: absolute; right: 0; bottom: 42rpx; z-index: 20; min-width: 128rpx; padding: 12rpx 0; background: #fff; border: 1rpx solid #eee5d8; border-radius: 10rpx; box-shadow: 0 8rpx 24rpx rgba(44, 39, 32, .14); text-align: center; white-space: nowrap; }
 .more-menu text { display: block; padding: 8rpx 20rpx; color: #8f3f35; font-size: 24rpx; }
 .more-menu .more-self { color: #9b9f99; }
+
+.voice-wrap { margin-top: 9rpx; }
+.voice-bubble {
+  display: inline-flex;
+  align-items: center;
+  min-width: 190rpx;
+  max-width: 100%;
+  padding: 14rpx 22rpx;
+  border-radius: 24rpx;
+  border: 1rpx solid #eadbcf;
+  background: #faf5ee;
+  color: #8f3f35;
+  box-sizing: border-box;
+}
+.voice-bubble.playing {
+  background: #f3e2dc;
+  border-color: #d9b3a8;
+}
+.voice-triangle {
+  width: 0;
+  height: 0;
+  margin-right: 12rpx;
+  border-top: 10rpx solid transparent;
+  border-bottom: 10rpx solid transparent;
+  border-left: 15rpx solid #a94a3d;
+  flex: none;
+}
+.voice-bubble.playing .voice-triangle {
+  border-left-color: #b64a3a;
+}
+.voice-duration {
+  color: #5e4b43;
+  font-size: 25rpx;
+  font-variant-numeric: tabular-nums;
+}
+.voice-state {
+  margin-left: 14rpx;
+  color: #9b7b6e;
+  font-size: 20rpx;
+}
+.voice-bubble.playing .voice-state {
+  color: #b64a3a;
+}
+.voice-transcript {
+  margin-top: 8rpx;
+  color: #5d5c57;
+  font-size: 25rpx;
+  line-height: 1.65;
+  word-break: break-word;
+}
+.reply-voice { margin-top: 6rpx; }
+.reply-voice .voice-bubble {
+  padding: 11rpx 18rpx;
+  border-radius: 20rpx;
+}
+.reply-voice .voice-transcript {
+  font-size: 24rpx;
+}

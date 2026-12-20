@@ -783,7 +783,15 @@ export class CampusStore {
     };
   }
 
-  createComment(postId: string, text: string, token?: string, parentId?: string, anonymity = false, aiModeration?: ModerationResult | null): { comment: Comment; message: string } {
+  createComment(
+    postId: string,
+    text: string,
+    token?: string,
+    parentId?: string,
+    anonymity = false,
+    aiModeration?: ModerationResult | null,
+    audio?: { audioUrl?: string; audioDurationMs?: number }
+  ): { comment: Comment; message: string } {
     const user = this.getUserByToken(token);
     if (!user) throw new Error('AUTH_REQUIRED');
     this.assertAccountUsable(user);
@@ -803,6 +811,8 @@ export class CampusStore {
       parentId: parent?.id,
       replyToUserId: parent?.authorId,
       text: rawText.trim(),
+      audioUrl: audio?.audioUrl,
+      audioDurationMs: audio?.audioUrl ? audio.audioDurationMs : undefined,
       anonymity,
       anonymousAlias: anonymity ? this.aliasFor(user.id, postId) : undefined,
       status: moderation.risk === 'P3' ? 'published' : 'pending',
@@ -2128,6 +2138,8 @@ export class CampusStore {
       rootId: comment.rootId,
       parentId: comment.parentId,
       text: comment.text,
+      audioUrl: comment.audioUrl,
+      audioDurationMs: comment.audioDurationMs,
       author: {
         nickname: comment.anonymity ? '匿名同学' : author.nickname,
         avatar: comment.anonymity ? '' : author.avatar,

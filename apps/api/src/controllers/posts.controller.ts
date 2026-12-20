@@ -237,7 +237,15 @@ export class PostsController {
     const token = tokenFrom(req);
     const user = this.store.getUserByToken(token);
     if (!user) throw new UnauthorizedException('请先登录');
-    const text = requireText(body?.text, 500, '评论');
+    const audio = parseVoiceAudio(body);
+    let text: string;
+    if (audio) {
+      const rawText = typeof body?.text === 'string' ? body.text.trim() : '';
+      if (rawText.length > 500) throw new BadRequestException('评论内容不能超过 500 字');
+      text = rawText || '[语音]';
+    } else {
+      text = requireText(body?.text, 500, '评论');
+    }
     const replyToCommentId = body?.replyToCommentId ? assertId(body.replyToCommentId, '回复评论') : undefined;
     const [ai, wechat, hooks] = await Promise.all([
       this.deepseek.classify(text),
@@ -249,7 +257,7 @@ export class PostsController {
     const extra = ai && wechat ? mergeModeration(wechat, ai) : ai || wechat;
     let created: ReturnType<StoreService['createComment']>;
     try {
-      created = this.store.createComment(publicId, text, token, replyToCommentId, body?.anonymity === true, extra);
+      created = this.store.createComment(publicId, text, token, replyToCommentId, body?.anonymity === true, extra, audio);
     } catch (error) {
       this.mapPostError(error);
     }
@@ -261,4 +269,18 @@ export class PostsController {
     void this.ai.onCommentCreated(publicId, created!.comment.id, text).catch(() => undefined);
     return ok(created!);
   }
+}
+
+function parseVoiceAudio(body: any): { audioUrl: string; audioDurationMs: number } | undefined {
+  const rawUrl = typeof body?.audioUrl === 'string' ? body.audioUrl.trim() : '';
+  if (!rawUrl) return undefined;
+  if (!/^https?:\/\//i.test(rawUrl) && !rawUrl.startsWith('/uploads/')) {
+    throw new BadRequestException('语音地址不正确');
+  }
+  if (!/\/voice\//.test(rawUrl)) throw new BadRequestException('语音地址不正确');
+  const duration = Math.round(Number(body?.audioDurationMs));
+  if (!Number.isFinite(duration) || duration < 500 || duration > 60000) {
+    throw new BadRequestException('语音时长不正确');
+  }
+  return { audioUrl: rawUrl, audioDurationMs: duration };
 }

@@ -65,12 +65,13 @@ Page({
     recorder.onStop((res) => {
       this.clearRecordTimer();
       this._recordStarting = false;
+      this._holdActive = false;
       this.setData({ recording: false });
       if (this._cancelRecording || !res.tempFilePath) {
         this._cancelRecording = false;
         return;
       }
-      this.transcribeVoice(res.tempFilePath);
+      this.sendVoice(res);
     });
     recorder.onError(() => {
       this.clearRecordTimer();
@@ -93,7 +94,7 @@ Page({
 
   onToggleVoiceMode() {
     if (this.data.transcribing) {
-      wx.showToast({ title: '正在识别语音，请稍候', icon: 'none' });
+      wx.showToast({ title: '正在发送语音，请稍候', icon: 'none' });
       return;
     }
     if (!api.getUser()) return this.goAuth();
@@ -185,20 +186,34 @@ Page({
     }
   },
 
-  async transcribeVoice(filePath) {
+  async sendVoice(res) {
+    const durationMs = Math.min(
+      60000,
+      Math.max(0, Math.round(Number(res && res.duration) || Number(this.data.recordSeconds) * 1000 || 0))
+    );
+    if (durationMs < 1000) {
+      wx.showToast({ title: '说话时间太短', icon: 'none' });
+      return;
+    }
     this.setData({ transcribing: true });
     try {
-      const result = await api.transcribeAudio(filePath, '16k_zh');
+      // 语音消息必须先保存音频（对方能听到）；转写失败不阻塞语音发布。
+      const uploadTask = api.uploadVoice(res.tempFilePath, durationMs);
+      const asrTask = api.transcribeAudio(res.tempFilePath, '16k_zh').catch(() => null);
+      const [uploaded, result] = await Promise.all([uploadTask, asrTask]);
+      if (!uploaded || !uploaded.url) throw new Error('语音上传失败');
       const text = (result && result.text ? String(result.text) : '').trim();
-      if (!text) throw new Error('没有识别到语音');
-      this.setData({ commentText: text, focus: true, composerMode: 'text', transcribing: false });
-      wx.showToast({ title: '已转成文字，可编辑', icon: 'none' });
-      setTimeout(() => {
-        wx.pageScrollTo({ selector: '#inline-composer', duration: 180 });
-      }, 80);
+      await api.addComment(this.postId, text || '[语音]', this.data.replyTarget, this.data.anonymity, {
+        audioUrl: uploaded.url,
+        audioDurationMs: durationMs
+      });
+      this.setData({ commentText: '', replyTarget: null, recordSeconds: 0, transcribing: false });
+      wx.showToast({ title: text ? '语音已发布' : '语音已发布', icon: 'none' });
+      await this.refreshComments(true);
+      this.startCommentPolling();
     } catch (error) {
       this.setData({ transcribing: false });
-      wx.showToast({ title: error.message || '语音识别失败', icon: 'none' });
+      wx.showToast({ title: (error && error.message) || '语音发送失败', icon: 'none' });
     }
   },
 

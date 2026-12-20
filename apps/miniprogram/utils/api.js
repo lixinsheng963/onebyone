@@ -6,6 +6,16 @@ function token() {
   return wx.getStorageSync('campus_token') || '';
 }
 
+function assetUrl(url) {
+  const raw = String(url || '');
+  if (!raw) return '';
+  if (/^https?:\/\//i.test(raw)) return raw;
+  if (raw.indexOf('/uploads/') === 0) {
+    return `${config.baseUrl.replace(/\/api\/v1\/?$/, '')}${raw}`;
+  }
+  return raw;
+}
+
 function showSchoolRequired() {
   wx.showModal({
     title: '请选择学校',
@@ -184,13 +194,20 @@ function normalizeComment(comment) {
   return Object.assign({}, comment, {
     author,
     time: comment.time || comment.createdAt,
+    audioUrl: assetUrl(comment.audioUrl),
+    audioDuration: comment.audioDurationMs ? Math.max(1, Math.round(Number(comment.audioDurationMs) / 1000)) : 0,
     replies: (comment.replies || []).map((reply) => {
       const replyAuthor = Object.assign({}, reply.author || {});
       replyAuthor.avatar = replyAuthor.avatar || '';
       replyAuthor.initial = initial(replyAuthor.isAnonymous ? replyAuthor.alias : replyAuthor.nickname);
       replyAuthor.isAi = Boolean(replyAuthor.isAi);
       replyAuthor.aiPersona = replyAuthor.aiPersona || '';
-      return Object.assign({}, reply, { author: replyAuthor, time: reply.time || reply.createdAt });
+      return Object.assign({}, reply, {
+        author: replyAuthor,
+        time: reply.time || reply.createdAt,
+        audioUrl: assetUrl(reply.audioUrl),
+        audioDuration: reply.audioDurationMs ? Math.max(1, Math.round(Number(reply.audioDurationMs) / 1000)) : 0
+      });
     })
   });
 }
@@ -248,12 +265,15 @@ function toggleFavorite(id, favorited) {
   return request(`/posts/${id}/favorite`, favorited === false ? 'DELETE' : 'POST');
 }
 
-function addComment(postId, text, replyTo, anonymity) {
+function addComment(postId, text, replyTo, anonymity, extra) {
   if (!config.useRemote) return Promise.resolve(mock.addComment(postId, text, replyTo, anonymity));
+  const voice = extra || {};
   return request(`/posts/${postId}/comments`, 'POST', {
     text,
     anonymity,
-    replyToCommentId: replyTo ? (replyTo.rootId || replyTo.id) : undefined
+    replyToCommentId: replyTo ? (replyTo.rootId || replyTo.id) : undefined,
+    audioUrl: voice.audioUrl || undefined,
+    audioDurationMs: voice.audioDurationMs || undefined
   });
 }
 
@@ -337,6 +357,41 @@ function transcribeAudio(filePath, engine) {
       },
       fail() {
         reject(new Error('语音识别网络异常'));
+      }
+    });
+  });
+}
+
+function uploadVoice(filePath, durationMs) {
+  if (!config.useRemote) {
+    return Promise.resolve({ url: filePath, durationMs, mime: 'audio/mpeg', size: 0 });
+  }
+  const currentUser = wx.getStorageSync('campus_user');
+  if (currentUser && !currentUser.school) {
+    showSchoolRequired();
+    return Promise.reject(new Error('请先选择学校'));
+  }
+  return new Promise((resolve, reject) => {
+    wx.uploadFile({
+      url: `${config.baseUrl}/media/audio?duration=${encodeURIComponent(durationMs)}`,
+      filePath,
+      name: 'file',
+      timeout: 120000,
+      header: { 'x-user-token': token() },
+      success(res) {
+        try {
+          const payload = JSON.parse(res.data || '{}');
+          if (res.statusCode >= 200 && res.statusCode < 300 && payload.code === 'OK') {
+            resolve(payload.data);
+          } else {
+            reject(new Error(payload.message || '语音上传失败'));
+          }
+        } catch (error) {
+          reject(new Error('语音上传返回异常'));
+        }
+      },
+      fail() {
+        reject(new Error('语音上传网络异常'));
       }
     });
   });
@@ -455,6 +510,7 @@ module.exports = {
   addComment,
   uploadMedia,
   transcribeAudio,
+  uploadVoice,
   deletePost,
   pinPost,
   publish,

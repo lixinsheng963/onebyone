@@ -213,6 +213,8 @@ export const MYSQL_SCHEMA_STATEMENTS: string[] = [
     parent_id BIGINT UNSIGNED NULL,
     reply_to_user_id BIGINT UNSIGNED NULL,
     text VARCHAR(500) NOT NULL,
+    audio_url VARCHAR(1024) NULL,
+    audio_duration_ms INT UNSIGNED NULL,
     anonymity TINYINT(1) NOT NULL DEFAULT 1,
     anonymous_alias VARCHAR(64) NULL,
     status VARCHAR(24) NOT NULL DEFAULT 'pending',
@@ -482,6 +484,8 @@ export async function ensureMysqlSchema(pool: Pool): Promise<void> {
       ['posts', 'latitude', '`latitude` DECIMAL(10,6) NULL AFTER `location_id`'],
       ['posts', 'longitude', '`longitude` DECIMAL(10,6) NULL AFTER `latitude`'],
       ['posts', 'share_count', '`share_count` INT NOT NULL DEFAULT 0 AFTER `favorite_count`'],
+      ['comments', 'audio_url', '`audio_url` VARCHAR(1024) NULL AFTER `text`'],
+      ['comments', 'audio_duration_ms', '`audio_duration_ms` INT UNSIGNED NULL AFTER `audio_url`'],
       ['post_media', 'kind', "`kind` VARCHAR(16) NOT NULL DEFAULT 'image' AFTER `owner_id`"],
       ['official_accounts', 'org_id', '`org_id` VARCHAR(64) NULL AFTER `org_name`'],
       ['official_accounts', 'authorization_file_name', '`authorization_file_name` VARCHAR(255) NULL AFTER `authorization_file_key`'],
@@ -562,6 +566,10 @@ export async function ensureMysqlSchema(pool: Pool): Promise<void> {
     await connection.query(
       'INSERT IGNORE INTO schema_migrations (version) VALUES (?)',
       ['2026-12-01-interest-hooks-video-v17']
+    );
+    await connection.query(
+      'INSERT IGNORE INTO schema_migrations (version) VALUES (?)',
+      ['2026-12-20-voice-comments-v18']
     );
 
     await connection.query('INSERT IGNORE INTO notice_slot (id, active_notice_id) VALUES (1, NULL)');

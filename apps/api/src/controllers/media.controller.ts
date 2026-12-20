@@ -48,6 +48,37 @@ export class MediaController {
     }
   }
 
+  @Post('audio')
+  async uploadAudio(@Req() req: FastifyRequest) {
+    const user = this.store.getUserByToken(tokenFrom(req));
+    if (!user) throw new UnauthorizedException('请先登录');
+    if (!user.admittedAt) throw new ForbiddenException('请先完成邀请码认证');
+    if (!user.school) throw new ForbiddenException('请到“我的”页面选择学校');
+    const durationMs = Math.round(Number((req.query as any)?.duration));
+    if (!Number.isFinite(durationMs) || durationMs < 500 || durationMs > 60000) {
+      throw new BadRequestException('语音时长不正确，请按住说话 1–60 秒');
+    }
+    const file = await (req as any).file();
+    if (!file) throw new BadRequestException('缺少语音文件');
+    try {
+      const buffer = await file.toBuffer();
+      const media = await this.storage.uploadVoice(buffer, String(file.mimetype || ''), user.id);
+      return ok({ url: media.url, durationMs, mime: 'audio/mpeg', size: media.size });
+    } catch (error) {
+      const message = (error as Error).message;
+      if (message === 'UNSUPPORTED_AUDIO_TYPE') throw new BadRequestException('只支持 MP3/M4A/WAV/WebM 等语音格式');
+      if (message === 'AUDIO_TOO_LARGE') throw new BadRequestException('语音不能超过 10MB');
+      if (message === 'INVALID_AUDIO') throw new BadRequestException('语音文件损坏或无法识别');
+      if (message === 'STORAGE_TRANSCODE_UNAVAILABLE') {
+        throw new HttpException('语音转码服务暂不可用', HttpStatus.SERVICE_UNAVAILABLE);
+      }
+      if (message === 'STORAGE_TRANSCODE_FAILED') {
+        throw new HttpException('语音转码失败，请再试一次', HttpStatus.BAD_REQUEST);
+      }
+      throw error;
+    }
+  }
+
   @Post()
   async upload(@Req() req: FastifyRequest) {
     const user = this.store.getUserByToken(tokenFrom(req));

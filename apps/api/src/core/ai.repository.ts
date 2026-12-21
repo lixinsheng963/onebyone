@@ -260,6 +260,16 @@ export class AiRepository {
     await this.pool.query('DELETE FROM ai_knowledge_chunks WHERE post_public_id = ?', [postId]);
   }
 
+  async deleteOrphanChunks(): Promise<number> {
+    if (!this.pool) return 0;
+    const [result] = await this.pool.query<any>(
+      `DELETE c FROM ai_knowledge_chunks c
+       LEFT JOIN posts p ON p.public_id = c.post_public_id
+       WHERE p.id IS NULL OR p.status <> 'published'`
+    );
+    return Number(result?.affectedRows || 0);
+  }
+
   async updateChunkMeta(id: string, text: string, hooks: string[]): Promise<void> {
     if (!this.pool) return;
     await this.pool.query(

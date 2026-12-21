@@ -4,7 +4,7 @@ import { readFile, writeFile, unlink } from 'node:fs/promises';
 import mysql from 'mysql2/promise';
 import { generateSync } from 'otplib';
 
-const base = 'http://127.0.0.1:3000/api/v1';
+const base = (process.env.API_BASE || 'http://127.0.0.1:3010/api/v1').replace(/\/$/, '');
 const statePath = 'data/e2e-invite-state.json';
 const phase = process.argv[2] || 'create';
 

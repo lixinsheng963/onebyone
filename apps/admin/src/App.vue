@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onErrorCaptured, onMounted, ref, watch } from 'vue';
+import adminPkg from '../package.json';
 import { adminLogin, adminLogout, clearToken, getAdminMe, getDashboard, getOfficialAccounts, getReports, hasToken } from './api';
 import type { AdminRole } from './types';
 import AiMonitorView from './views/AiMonitorView.vue';
@@ -18,6 +19,8 @@ import TeamView from './views/TeamView.vue';
 import UsersView from './views/UsersView.vue';
 
 type ViewKey = 'dashboard' | 'moderation' | 'users' | 'appeals' | 'appealHistory' | 'official' | 'notices' | 'reports' | 'ranking' | 'interest' | 'invites' | 'audit' | 'aiMonitor' | 'team';
+
+const appVersion = `v${adminPkg.version}`;
 
 const nav: Array<{ key: ViewKey; label: string; en: string; icon: string }> = [
   { key: 'dashboard', label: '概览', en: 'Overview', icon: '◒' },
@@ -168,7 +171,7 @@ function reloadPage() {
         <h1>把今天的小事，<br />认真地接下来。</h1>
         <p>内容审核、官方通知、热度配置。所有判断留痕，所有操作可回看。</p>
       </div>
-      <div class="login-foot">2C4G · 单校版 · v0.3.0-rc.21</div>
+      <div class="login-foot">2C4G · 单校版 · {{ appVersion }}</div>
     </div>
     <div class="login-panel">
       <div class="login-form">
@@ -230,7 +233,7 @@ function reloadPage() {
             <p>{{ role === 'school_reviewer' ? '学校审核人' : role === 'content_reviewer' ? '内容审核员' : '平台管理员' }}</p>
           </div>
         </div>
-        <div class="side-meta">v0.3.0-rc.21 · 单校运营台</div>
+        <div class="side-meta">{{ appVersion }} · 单校运营台</div>
       </div>
     </aside>
 

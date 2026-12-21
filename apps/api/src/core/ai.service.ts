@@ -62,6 +62,7 @@ export class AiService implements OnModuleInit, OnModuleDestroy {
   private readonly online = new Map<string, { online: boolean; at: number }>();
   private readonly searchCache = new Map<string, AiSearchCacheEntry>();
   private readonly indexing = new Set<string>();
+  private readonly removedPosts = new Set<string>();
   private readonly commenting = new Set<string>();
   private readonly replying = new Set<string>();
   private bootTimer: NodeJS.Timeout | null = null;
@@ -95,6 +96,9 @@ export class AiService implements OnModuleInit, OnModuleDestroy {
     }
     if (this.state.chunks.length !== before) {
       this.searchCache.clear();
+    }
+    if (this.repository) {
+      void this.repository.deleteOrphanChunks().catch(() => undefined);
     }
     this.bootTimer = setTimeout(() => {
       this.backfill().catch((error) => this.logger.warn(`AI 回填失败: ${(error as Error).message}`));
@@ -144,6 +148,7 @@ export class AiService implements OnModuleInit, OnModuleDestroy {
 
   /** 删除帖子时清掉它的知识块，避免已删内容继续被引用。 */
   removePost(postId: string): void {
+    this.removedPosts.add(postId);
     const before = this.state.chunks.length;
     this.state.chunks = this.state.chunks.filter((chunk) => chunk.postId !== postId);
     if (this.state.chunks.length !== before) {
@@ -189,7 +194,7 @@ export class AiService implements OnModuleInit, OnModuleDestroy {
   }
 
   private async indexPost(post: Post): Promise<void> {
-    if (this.indexing.has(post.id)) return;
+    if (this.indexing.has(post.id) || this.removedPosts.has(post.id)) return;
     const existing = this.state.chunks.filter((chunk) => chunk.postId === post.id);
     if (existing.length) return;
     this.indexing.add(post.id);
@@ -205,6 +210,11 @@ export class AiService implements OnModuleInit, OnModuleDestroy {
       if (!text.trim()) return;
       const parts = this.chunk(text);
       const vectors = await this.embeddings.embed(parts);
+      // A post can be deleted while image descriptions or embeddings are in
+      // flight. Never persist a knowledge chunk for a removed post.
+      if (this.removedPosts.has(post.id)) return;
+      const current = this.store.getPostRecord(post.id);
+      if (!current || current.status !== 'published') return;
       const createdAt = new Date().toISOString();
       const chunks: AiChunk[] = parts.map((part, index) => ({
         id: randomUUID(),

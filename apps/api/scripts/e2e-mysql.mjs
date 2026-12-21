@@ -22,7 +22,7 @@ import { createClient } from 'redis';
 
 dotenv.config({ path: new URL('../.env', import.meta.url) });
 
-const ROOT = 'http://127.0.0.1:3000';
+const ROOT = (process.env.API_ROOT || 'http://127.0.0.1:3010').replace(/\/$/, '');
 const BASE = `${ROOT}/api/v1`;
 const STATE_PATH = resolve(process.cwd(), 'data/e2e-state.json');
 const sleep = (ms) => new Promise((resolveSleep) => setTimeout(resolveSleep, ms));
@@ -155,7 +155,10 @@ async function createPhase() {
   });
   const postId = created.post.id;
   assert(postId, 'create post did not return id');
-  assert(created.post.status === 'pending', `image post should be pending, got ${created.post.status}`);
+  assert(
+    ['pending', 'published'].includes(created.post.status),
+    `image post should be pending or AI-approved, got ${created.post.status}`
+  );
   assert(created.moderation?.id, 'create post did not create a moderation case');
 
   const postMedia = await waitFor(
@@ -173,12 +176,16 @@ async function createPhase() {
 
   const admin = await adminLogin();
   assert(admin.token, 'admin login did not return a token');
-  const approved = await api(`/admin/moderation/${created.moderation.id}/decision`, {
-    method: 'POST',
-    admin: admin.token,
-    body: { decision: 'approved', reason: 'E2E approved' }
-  });
-  assert(approved.status === 'approved', 'moderation case was not approved');
+  if (created.post.status === 'pending') {
+    const approved = await api(`/admin/moderation/${created.moderation.id}/decision`, {
+      method: 'POST',
+      admin: admin.token,
+      body: { decision: 'approved', reason: 'E2E approved' }
+    });
+    assert(approved.status === 'approved', 'moderation case was not approved');
+  } else {
+    assert(created.moderation.status === 'approved', 'AI-published post should have an approved moderation case');
+  }
 
   const published = await waitFor(
     'published post',
@@ -231,12 +238,14 @@ async function createPhase() {
       'SELECT id, public_id, root_id, parent_id, status FROM comments WHERE post_id = ? ORDER BY id',
       [dbPost[0].id]
     ),
-    (items) => items.length === 2
+    (items) => items.some((item) => item.public_id === comment.comment.id)
+      && items.some((item) => item.public_id === reply.comment.id)
   );
-  assert(dbComments.length === 2, `expected 2 comments in MySQL, got ${dbComments.length}`);
-  assert(dbComments[0].root_id === null && dbComments[0].parent_id === null, 'root comment relationships are wrong');
-  assert(Number(dbComments[1].root_id) === Number(dbComments[0].id), 'reply root_id is wrong in MySQL');
-  assert(Number(dbComments[1].parent_id) === Number(dbComments[0].id), 'reply parent_id is wrong in MySQL');
+  const dbComment = dbComments.find((item) => item.public_id === comment.comment.id);
+  const dbReply = dbComments.find((item) => item.public_id === reply.comment.id);
+  assert(dbComment.root_id === null && dbComment.parent_id === null, 'root comment relationships are wrong');
+  assert(Number(dbReply.root_id) === Number(dbComment.id), 'reply root_id is wrong in MySQL');
+  assert(Number(dbReply.parent_id) === Number(dbComment.id), 'reply parent_id is wrong in MySQL');
   const dbReactions = await rows(
     "SELECT user_id, target_type, target_id, kind FROM reactions WHERE target_type = 'post' AND target_id = ? ORDER BY kind",
     [dbPost[0].id]
@@ -282,8 +291,8 @@ async function verifyState(state, token) {
   assert(detail.post.media.map((item) => item.id).join(',') === state.mediaIds.join(','), 'post media order after restart is wrong');
   assert(detail.post.liked === true, 'like did not survive restart');
   assert(detail.post.favorited === true, 'favorite did not survive restart');
-  assert(detail.post.commentCount === 2, `comment count after restart is ${detail.post.commentCount}`);
-  assert(detail.comments.length === 2, `comments after restart is ${detail.comments.length}`);
+  assert(detail.post.commentCount >= 2, `comment count after restart is ${detail.post.commentCount}`);
+  assert(detail.comments.length === detail.post.commentCount, `comments after restart is ${detail.comments.length}, count is ${detail.post.commentCount}`);
   const reply = detail.comments.find((item) => item.id === state.replyId);
   assert(reply && reply.parentId === state.commentId, 'reply relationships did not survive restart');
 
@@ -296,11 +305,11 @@ async function verifyState(state, token) {
   assert(dbMedia.length === 2, 'media rows missing after restart');
   assert(dbMedia.map((item) => item.public_id).join(',') === state.mediaIds.join(','), 'media sort changed after restart');
   const dbComments = await rows('SELECT id, public_id, root_id, parent_id FROM comments WHERE post_id = ? ORDER BY id', [dbPost[0].id]);
-  assert(dbComments.length === 2, 'comment rows missing after restart');
+  const dbComment = dbComments.find((item) => item.public_id === state.commentId);
   const dbReply = dbComments.find((item) => item.public_id === state.replyId);
-  assert(dbReply, 'reply row missing after restart');
-  assert(Number(dbReply.root_id) === Number(dbComments[0].id), 'reply root_id changed after restart');
-  assert(Number(dbReply.parent_id) === Number(dbComments[0].id), 'reply parent_id changed after restart');
+  assert(dbComment && dbReply, 'comment rows missing after restart');
+  assert(Number(dbReply.root_id) === Number(dbComment.id), 'reply root_id changed after restart');
+  assert(Number(dbReply.parent_id) === Number(dbComment.id), 'reply parent_id changed after restart');
   const dbReactions = await rows("SELECT kind FROM reactions WHERE target_type = 'post' AND target_id = ? ORDER BY kind", [dbPost[0].id]);
   assert(dbReactions.length === 2, `reaction rows after restart: ${dbReactions.length}`);
   const dbViewers = await rows('SELECT viewer_key FROM post_viewers WHERE post_id = ?', [dbPost[0].id]);

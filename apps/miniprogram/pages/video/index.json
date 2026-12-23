@@ -1,0 +1,10 @@
+{
+  "navigationStyle": "custom",
+  "disableScroll": true,
+  "backgroundColor": "#000000",
+  "usingComponents": {
+    "video-player": "/components/video-player/index"
+  },
+  "navigationBarTextStyle": "white",
+  "navigationBarBackgroundColor": "#000000"
+}

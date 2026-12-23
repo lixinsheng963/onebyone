@@ -38,9 +38,10 @@
   background: #e9e2d5;
 }
 
-.hero-media image, .hero-media video {
+.hero-media image, .hero-media video-player {
   width: 100%;
   height: 100%;
+  display: block;
 }
 
 .double-media {
@@ -52,10 +53,10 @@
   height: 450rpx;
 }
 
-.double-media image, .double-media video {
+.double-media image, .double-media video-player {
   width: calc(50% - 1rpx);
   height: 100%;
-  object-fit: cover;
+  display: block;
 }
 
 .detail-grid {
@@ -67,10 +68,10 @@
   overflow: hidden;
 }
 
-.detail-grid image, .detail-grid video {
+.detail-grid image, .detail-grid video-player {
   width: calc((100% - 4rpx) / 3);
   height: 224rpx;
-  object-fit: cover;
+  display: block;
   background: #20251f;
 }
 

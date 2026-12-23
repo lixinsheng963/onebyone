@@ -1,0 +1,54 @@
+<view class="vp {{fullscreen ? 'vp-fullscreen' : ''}} {{compact ? 'vp-compact' : ''}}">
+  <video
+    id="{{videoId}}"
+    class="vp-video"
+    src="{{src}}"
+    controls="{{false}}"
+    autoplay="{{fullscreen}}"
+    object-fit="{{fullscreen ? 'contain' : 'cover'}}"
+    show-center-play-btn="{{false}}"
+    show-fullscreen-btn="{{false}}"
+    show-play-btn="{{false}}"
+    show-progress="{{false}}"
+    enable-progress-gesture="{{false}}"
+    enable-system-pip="{{false}}"
+    picture-in-picture-mode="{{[]}}"
+    show-background-playback-button="{{false}}"
+    bindplay="onPlay"
+    bindpause="onPause"
+    bindended="onEnded"
+    bindtimeupdate="onTimeUpdate"
+    bindloadedmetadata="onLoadedMetadata"
+    binderror="onVideoError"
+  ></video>
+
+  <cover-view wx:if="{{!playing}}" class="vp-center" catchtap="onToggle">
+    <cover-image class="vp-center-icon" src="/assets/icons/play-white.png"></cover-image>
+  </cover-view>
+
+  <cover-view class="vp-bar" catchtap="noop">
+    <cover-view class="vp-play" catchtap="onToggle">
+      <cover-image class="vp-icon" src="{{playing ? '/assets/icons/pause-white.png' : '/assets/icons/play-white.png'}}"></cover-image>
+    </cover-view>
+    <cover-view class="vp-cur">{{currentText}}</cover-view>
+    <cover-view
+      class="vp-progress"
+      catchtouchstart="onSeekStart"
+      catchtouchmove="onSeekMove"
+      catchtouchend="onSeekEnd"
+      catchtouchcancel="onSeekEnd"
+    >
+      <cover-view class="vp-track"></cover-view>
+      <cover-view class="vp-fill" style="width: {{progress}}%;"></cover-view>
+      <cover-view class="vp-thumb" style="left: {{progress}}%;"></cover-view>
+    </cover-view>
+    <cover-view class="vp-total">{{durationText}}</cover-view>
+    <cover-view wx:if="{{!fullscreen}}" class="vp-expand" catchtap="onFullscreen">
+      <cover-image class="vp-icon" src="/assets/icons/expand-white.png"></cover-image>
+    </cover-view>
+  </cover-view>
+
+  <cover-view wx:if="{{fullscreen}}" class="vp-back" catchtap="onExit">
+    <cover-image class="vp-back-icon" src="/assets/icons/back-white.png"></cover-image>
+  </cover-view>
+</view>

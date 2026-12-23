@@ -1,1 +1,6 @@
-{ "component": true }
+{
+  "component": true,
+  "usingComponents": {
+    "video-player": "/components/video-player/index"
+  }
+}
